@@ -4,54 +4,64 @@
 
 **Project:** MCBench — portable, local-first Minecraft benchmark and mod-configuration comparison workbench.
 
-**Initial target:** Windows 11 x64, Minecraft 26.3, Fabric Loader, Java 25, with Prism Launcher as the external instance manager.
+**Target:** Windows 11 x64, Minecraft 26.3, Fabric Loader, Java 25, Prism Launcher.
 
-**This branch adds:** a first bounded process-observation benchmark, a data-only module package importer, JSON/CSV result files, and SQLite result/artifact persistence. It is a useful runnable vertical slice, not a complete Minecraft performance suite.
+**Current implementation:** repository-pinned YAML plan loading, automatic Modrinth-to-Prism instance provisioning, SHA-512 mod verification, a bounded process-observation runner, a data-only module importer, JSON/CSV outputs, SQLite persistence, and Windows portable packaging.
 
-## Implemented in this branch
+## Implemented
 
-- WPF .NET 10 desktop shell and portable Data/ workspace.
-- YAML plan parsing, duplicate-key rejection, size limit, supported-target checks, unique variant / Prism instance ID validation, and bounded process-observation configuration.
-- Prism Launcher invocation using argument-list APIs and a restricted instance ID.
-- A process-observation runner that launches each variant sequentially, refuses to start if a Minecraft Java process is already running, discovers a new Minecraft Java process through WMI, and samples CPU time and working-set memory.
-- Maximum 4 variants, 3 repetitions, 10–120 second sampling windows, 15–180 second launch detection timeout, and 30-minute total run budget.
-- Cancellation and completion request a normal window close and wait up to 12 seconds. There is no forced process termination. If a game does not close normally, the run stops before the next variant.
-- Module ZIP importer limited to root-level module.json, optional README.md, and optional LICENSE text files. No executable plug-ins are loaded; the adapter must be built into MCBench.
-- JSON and CSV run outputs, with run metadata and SHA-256 artifact hashes stored in SQLite.
-- Windows GitHub Actions build and portable packaging.
+- WPF .NET 10 app and portable Data/ workspace.
+- YAML plan parsing with duplicate-key rejection, 1 MiB plan limit, typed validation, and bounded process-observation settings.
+- Public raw GitHub plan loading pinned to a full commit SHA. Local plan copy has a source URL/commit/SHA-256 provenance sidecar.
+- Automatic Prism provisioning for Minecraft 26.3 / Fabric via generated Modrinth .mrpack archives.
+- Exact Modrinth project/version ownership and compatibility validation; required dependencies are followed only when the dependency has an immutable version ID.
+- Prism installs Minecraft, Fabric and selected mod files into MCBench's portable Prism profile.
+- MCBench verifies exact Minecraft/Fabric component versions plus every mod file's size and SHA-512. Unexpected mod JARs block use.
+- Zero-mod variants are supported for clean baselines.
+- Existing Prism instances are reused only after verification; no existing instance is overwritten or deleted.
+- Disk-space preflight requires the mod payload plus a 3 GiB Minecraft/libraries reserve. Runtime requires at least 2 GiB available physical memory before launch and stops gracefully below 1 GiB.
+- Partial provisioning records assigned instance IDs in a local checkpoint plan for retry.
+- The process observer refuses to start while another Minecraft Java client is running, detects the target instance's Java process through WMI, samples CPU and working-set memory, and asks the game window to close normally.
+- JSON/CSV outputs, a frozen plan snapshot, SQLite run metadata, and SHA-256 artifact hashes.
+- Module ZIP import restricted to small root-level text manifests/docs. No executable plug-ins are loaded.
 
-## What the process observer measures
+## What is measured today
 
-It measures the interval from MCBench's Prism launch request until detection of a supported Minecraft Java command line. Sampling begins when the Java process appears and records process CPU usage plus average and peak working-set memory.
+The process observer measures Prism-launch-to-Minecraft-Java-process detection and early-start CPU/working-set memory. It does not measure title-screen readiness, FPS, frame-time percentiles, 1% lows, GPU usage, tick rate, server throughput, network performance, or steady-state gameplay.
 
-It does **not** measure title-screen readiness, FPS, frame time, GPU use, tick rate, server throughput, network performance, or steady-state gameplay. It also does not install mods or alter worlds. Users must prepare separate Prism instances manually.
+MineBench client workload and PresentMon integration remain future work.
 
-## Setup for the current runner
+## Repository plan workflow
 
-1. Install Prism Launcher and create two separate Minecraft 26.3 / Fabric / Java 25 instances.
-2. Set their IDs in plans/fabric-26.3-starter.yaml (baseline and candidate by default).
-3. Keep every Minecraft client closed before running.
-4. Build and launch MCBench, locate PrismLauncher.exe, validate/select the plan, and run.
-5. Inspect Data/Results/<run-id>/result.json and observations.csv.
+1. Commit a YAML plan in a public GitHub repository using docs/REPOSITORY_INSTRUCTIONS.md.
+2. Pin the raw GitHub URL to a full 40-character commit SHA.
+3. Load that plan in MCBench.
+4. Provision instances. MCBench resolves Modrinth versions and dependencies and imports one .mrpack per variant through Prism.
+5. Verify the resulting instances and run using the generated local plan.
 
-WMI must be available for command-line process discovery. If WMI cannot inspect Java command lines, the app aborts rather than guessing which Java process belongs to Minecraft.
+Java 25 must already be installed and selected in Prism. MCBench does not install or select the JDK in this build.
 
-## Safety limitations
+## Safety boundaries
 
-The runner does not create artificial CPU or memory load. It observes a normally launched Minecraft process, enforces a timeout and total run budget, prevents overlapping variants, and never force-kills a process. These controls cannot guarantee that an installed mod, game, driver, or OS cannot crash or consume excessive resources. Use backed-up, disposable test instances and close unrelated Minecraft clients before running.
+- Maximum 4 variants, 100 resolved mod files, 256 MiB per file, 2 GiB total payload, dependency depth 8, and 200 version nodes.
+- 30-minute provisioning and benchmark budgets.
+- Sequential execution and one Minecraft process at a time.
+- Existing Prism instances are never overwritten/deleted. Partial provisioning is preserved and resumable.
+- No arbitrary repository scripts, shell commands, external executable paths, or executable module packages.
+- Third-party mods are executable code. Use reviewed, pinned releases in disposable instances/worlds.
 
-The module importer accepts metadata only. It does not sandbox or install Minecraft mod JARs. Minecraft mods run in the game JVM and should be treated as executable third-party code.
+These measures reduce MCBench-induced resource contention but cannot guarantee that a game, mod, driver, JVM, or OS cannot crash.
 
 ## Remaining work
 
-1. Implement MineBench client workload coordination and structured in-game result import.
-2. Add PresentMon capture/parsing and data-quality flags for focus loss, missing telemetry, throttling, and background load.
-3. Provision or clone isolated Prism instances and resolve exact Modrinth / CurseForge versions and hashes.
-4. Add server health and throughput adapters with distinct metrics.
-5. Add loopback and physical LAN network workloads with correct labeling.
-6. Add repeated-run statistics, comparison UI, report export, and automated tests.
-7. Add reviewed built-in adapters for future module types. Keep plan files declarative and module packages non-executable.
+1. Java runtime provisioning and automatic verification of selected Java major.
+2. MineBench client workload coordination and structured result import.
+3. PresentMon capture/parsing for FPS and frame-time distributions, GPU/focus telemetry.
+4. Warm-up/interleaved repetitions, quality checks, statistics, comparison UI and report export.
+5. CurseForge support using a separate trusted pinned resolver.
+6. Server health/throughput and network workload adapters.
+7. Automated tests for plan resolution, pack writing, Prism import, cancellation and recovery.
 
-## Build and verification status
+## Build and verification
 
-The Windows GitHub Actions workflow is the authoritative build check. The current editing environment does not have the .NET SDK, so compilation and interactive Windows smoke testing have not been performed here. Do not treat a successful CI compile as proof that the Minecraft process-discovery and close lifecycle work correctly on every Prism/Java configuration.
+The earlier process-observation commit passed Windows Actions restore, build and portable publish. The latest repository provisioning changes are being validated by the next Windows Actions run. Actual Prism CLI import, Minecraft startup, WMI detection and graceful-close behavior still require interactive Windows smoke testing.

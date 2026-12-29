@@ -34,6 +34,7 @@ public sealed class BenchmarkObservation
     public double AverageWorkingSetMiB { get; set; }
     public double PeakWorkingSetMiB { get; set; }
     public bool GameExitedDuringSample { get; set; }
+    public bool LowMemoryDetected { get; set; }
     public bool GracefulShutdownConfirmed { get; set; }
     public DateTimeOffset ProcessDetectedUtc { get; set; }
 }

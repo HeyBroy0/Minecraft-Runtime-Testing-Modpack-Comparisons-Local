@@ -1,9 +1,10 @@
 schema: mcbench/v1
 benchmark:
   id: fabric-26.3-starter
-  name: Fabric 26.3 process observation comparison
+  name: Fabric 26.3 clean baseline comparison
   minecraftVersion: "26.3"
   loader: fabric
+  fabricLoaderVersion: "0.20.1"
   javaMajor: 25
 
 environment:
@@ -15,15 +16,13 @@ environment:
 
 variants:
   - id: baseline
-    name: Baseline modpack
-    prismInstanceId: baseline
+    name: Clean Fabric baseline
     mods: []
 
   - id: candidate
     name: Candidate modpack
-    prismInstanceId: candidate
     mods: []
-    # Prepare a separate Prism instance and list exact mod versions here.
+    # Add source: modrinth, project: <project slug or ID>, and version: <exact version ID> entries here.
 
 processObservation:
   module: mcbench-process-observer

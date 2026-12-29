@@ -13,6 +13,22 @@
       "source": null
     },
     {
+      "id": "github-plan-importer",
+      "kind": "first-party-desktop-service",
+      "role": "commit-pinned-repository-instructions",
+      "status": "implemented",
+      "license": "project-code",
+      "source": null
+    },
+    {
+      "id": "modrinth-prism-provisioner",
+      "kind": "first-party-desktop-service",
+      "role": "minecraft-fabric-and-mod-instance-provisioning",
+      "status": "implemented",
+      "license": "project-code",
+      "source": null
+    },
+    {
       "id": "minebench",
       "version": "0.1.1+26.3-fabric",
       "kind": "third-party-benchmark-mod",

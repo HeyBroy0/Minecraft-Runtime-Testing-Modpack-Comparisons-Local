@@ -16,6 +16,7 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "minecraftVersion": { "const": "26.3" },
         "loader": { "const": "fabric" },
+        "fabricLoaderVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
         "javaMajor": { "const": 25 }
       }
     },
@@ -131,8 +132,7 @@
         "required": ["processObservation"],
         "properties": {
           "variants": {
-            "maxItems": 4,
-            "items": { "required": ["prismInstanceId"] }
+            "maxItems": 4
           }
         }
       }

@@ -64,13 +64,17 @@
                             <TextBlock Text="Plans cannot run shell commands, scripts, or arbitrary executable code." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,5,0,10" />
                             <WrapPanel>
                                 <Button Content="Validate / select plan…" Click="ValidatePlan_Click" />
+                                <Button Content="Load from GitHub…" Click="LoadFromGitHub_Click" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button x:Name="ProvisionInstancesButton" Content="Provision Prism instances…" Click="ProvisionInstances_Click" IsEnabled="False" />
                                 <Button Content="Import module ZIP…" Click="ImportModule_Click" />
                             </WrapPanel>
                             <TextBlock x:Name="PlanSelectionText" Text="No plan selected." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,8,0,8" />
                             <TextBlock x:Name="ModuleStatusText" Text="Built-in modules: 1" FontSize="11" Foreground="#5C6878" Margin="0,0,0,10" />
                             <WrapPanel>
                                 <Button x:Name="RunBenchmarkButton" Content="Run benchmark" Click="RunBenchmark_Click" IsEnabled="False" FontWeight="SemiBold" />
-                                <Button x:Name="CancelBenchmarkButton" Content="Cancel run" Click="CancelBenchmark_Click" IsEnabled="False" />
+                                <Button x:Name="CancelBenchmarkButton" Content="Cancel operation" Click="CancelBenchmark_Click" IsEnabled="False" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>

@@ -20,6 +20,8 @@ public sealed class BenchmarkRunner(
 {
     private static readonly TimeSpan MaximumRunDuration = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(12);
+    private const double MinimumAvailableMemoryBeforeLaunchGiB = 2.0;
+    private const double LowMemoryStopThresholdGiB = 1.0;
     private readonly SemaphoreSlim _runGate = new(1, 1);
 
     public async Task<BenchmarkRunReport> RunAsync(
@@ -34,7 +36,7 @@ public sealed class BenchmarkRunner(
 
         try
         {
-            ValidateExecutablePlan(plan, modules, prismExecutablePath);
+            ValidateExecutablePlan(plan, modules, prism, prismExecutablePath);
             using var runBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runBudget.CancelAfter(MaximumRunDuration);
             var token = runBudget.Token;
@@ -99,10 +101,21 @@ public sealed class BenchmarkRunner(
                         if (observation.GameExitedDuringSample)
                             report.Warnings.Add(
                                 $"{variant.Name}, repetition {repetition}: Minecraft exited before the requested sampling window completed.");
+
+                        if (observation.LowMemoryDetected)
+                        {
+                            throw new BenchmarkSafetyStopException(
+                                $"System available physical memory fell below {LowMemoryStopThresholdGiB:0.0} GiB during '{variant.Name}'. MCBench requested a normal game close and stopped before launching another variant.");
+                        }
                     }
                 }
 
                 report.Status = report.Warnings.Count > 0 ? "completed_with_warnings" : "completed";
+            }
+            catch (BenchmarkSafetyStopException ex)
+            {
+                report.Status = "stopped_safety";
+                report.Warnings.Add(ex.Message);
             }
             catch (OperationCanceledException)
             {
@@ -140,6 +153,7 @@ public sealed class BenchmarkRunner(
     private static void ValidateExecutablePlan(
         BenchmarkPlan plan,
         ModuleRegistry modules,
+        PrismService prism,
         string prismExecutablePath)
     {
         if (!plan.Environment.ProcessObservation || plan.ProcessObservation is null)
@@ -168,13 +182,17 @@ public sealed class BenchmarkRunner(
                 throw new InvalidOperationException($"Variant '{variant.Id}' must specify a valid Prism instance ID.");
             if (!instanceIds.Add(variant.PrismInstanceId))
                 throw new InvalidOperationException($"Prism instance ID '{variant.PrismInstanceId}' is assigned to more than one variant.");
+            if (!prism.TryGetInstanceDirectory(variant.PrismInstanceId, out _))
+                throw new DirectoryNotFoundException(
+                    $"Prism instance '{variant.PrismInstanceId}' does not exist in MCBench's managed Prism profile at '{prism.InstancesDirectory}'. " +
+                    "Use Launch Prism from MCBench to open the managed profile, or use Provision instances to create it from the selected repository plan.");
         }
     }
 
     private static string BuildCsv(BenchmarkRunReport report)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("variant_id,variant_name,prism_instance_id,repetition,java_process_id,startup_seconds,requested_sample_seconds,actual_sample_seconds,average_cpu_percent,average_working_set_mib,peak_working_set_mib,game_exited_during_sample,graceful_shutdown_confirmed");
+        builder.AppendLine("variant_id,variant_name,prism_instance_id,repetition,java_process_id,startup_seconds,requested_sample_seconds,actual_sample_seconds,average_cpu_percent,average_working_set_mib,peak_working_set_mib,game_exited_during_sample,low_memory_detected,graceful_shutdown_confirmed");
         foreach (var item in report.Observations)
         {
             builder.Append(Csv(item.VariantId)).Append(',')
@@ -189,6 +207,7 @@ public sealed class BenchmarkRunner(
                 .Append(item.AverageWorkingSetMiB.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
                 .Append(item.PeakWorkingSetMiB.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
                 .Append(item.GameExitedDuringSample).Append(',')
+                .Append(item.LowMemoryDetected).Append(',')
                 .Append(item.GracefulShutdownConfirmed).AppendLine();
         }
 
@@ -208,9 +227,35 @@ public sealed class BenchmarkRunner(
         IProgress<string>? progress,
         CancellationToken cancellationToken)
     {
-        var beforeLaunch = GetMinecraftProcessIds();
+        if (!prism.TryGetInstanceDirectory(instanceId, out var instanceDirectory))
+            throw new DirectoryNotFoundException(
+                $"Prism instance '{instanceId}' was not found under '{prism.InstancesDirectory}'. Use the MCBench-managed Prism profile.");
+        progress?.Report($"Using Prism instance folder: {instanceDirectory}");
+
+        var preLaunchEnvironment = EnvironmentProbe.Read();
+        if (preLaunchEnvironment.AvailableMemoryGiB > 0 &&
+            preLaunchEnvironment.AvailableMemoryGiB < MinimumAvailableMemoryBeforeLaunchGiB)
+        {
+            throw new InvalidOperationException(
+                $"Only {preLaunchEnvironment.AvailableMemoryGiB:0.0} GiB of physical memory is available. " +
+                $"MCBench requires at least {MinimumAvailableMemoryBeforeLaunchGiB:0.0} GiB free before launching Minecraft.");
+        }
+
+        HashSet<int> beforeLaunch;
+        try
+        {
+            beforeLaunch = await Task.Run(GetMinecraftProcessIds, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"MCBench could not inspect existing Minecraft Java processes through Windows Management Instrumentation: {ex.Message}. " +
+                "Close Prism and Minecraft, then retry. MCBench will not launch another client when it cannot check for an existing one.", ex);
+        }
+
         if (beforeLaunch.Count > 0)
-            throw new InvalidOperationException("A Minecraft Java process is already running. Close all Minecraft clients before starting a comparison so variants never overlap.");
+            throw new InvalidOperationException(
+                $"A Minecraft Java process is already running (PID(s): {string.Join(", ", beforeLaunch)}). Close all Minecraft clients before starting a comparison so variants never overlap.");
         var launchStarted = DateTimeOffset.UtcNow;
         Process? prismProcess = null;
         Process? gameProcess = null;
@@ -218,10 +263,28 @@ public sealed class BenchmarkRunner(
         try
         {
             prismProcess = prism.Launch(prismExecutablePath, instanceId);
-            gameProcess = await WaitForMinecraftProcessAsync(
-                beforeLaunch,
-                TimeSpan.FromSeconds(waitTimeoutSeconds),
-                cancellationToken);
+            progress?.Report($"Prism launch request sent for '{instanceId}' (launcher process {prismProcess.Id}). Waiting for its Minecraft Java process.");
+
+            try
+            {
+                gameProcess = await WaitForMinecraftProcessAsync(
+                    beforeLaunch,
+                    instanceDirectory!,
+                    TimeSpan.FromSeconds(waitTimeoutSeconds),
+                    cancellationToken);
+            }
+            catch (TimeoutException ex)
+            {
+                var latestLog = Path.Combine(instanceDirectory!, "minecraft", "logs", "latest.log");
+                var logTail = TryReadLogTail(latestLog, 30);
+                var prismState = prismProcess.HasExited
+                    ? $"Prism CLI process exited with code {SafeExitCode(prismProcess)}."
+                    : "Prism CLI process is still running or forwarded the request to an existing Prism window.";
+                throw new TimeoutException(
+                    $"{ex.Message} {prismState} Confirm the Prism account is authenticated, Java is configured in Prism, and the instance opens manually. " +
+                    (logTail.Length > 0 ? $"Latest game log tail ({latestLog}):{Environment.NewLine}{logTail}" : $"No latest.log was found at '{latestLog}'."),
+                    ex);
+            }
 
             var detectedAt = DateTimeOffset.UtcNow;
             progress?.Report($"Minecraft Java process detected (PID {gameProcess.Id}); sampling for {sampleSeconds} seconds.");
@@ -233,6 +296,7 @@ public sealed class BenchmarkRunner(
             double workingSetSum = 0;
             var samples = 0;
             var gameExited = false;
+            var lowMemoryDetected = false;
 
             for (var i = 0; i < sampleSeconds; i++)
             {
@@ -243,6 +307,15 @@ public sealed class BenchmarkRunner(
                     if (gameProcess.HasExited)
                     {
                         gameExited = true;
+                        break;
+                    }
+
+                    var availableMemoryGiB = EnvironmentProbe.Read().AvailableMemoryGiB;
+                    if (availableMemoryGiB > 0 && availableMemoryGiB < LowMemoryStopThresholdGiB)
+                    {
+                        lowMemoryDetected = true;
+                        progress?.Report(
+                            $"Available physical memory fell to {availableMemoryGiB:0.0} GiB. Requesting graceful Minecraft shutdown.");
                         break;
                     }
 
@@ -283,6 +356,7 @@ public sealed class BenchmarkRunner(
                 AverageWorkingSetMiB = samples == 0 ? 0 : workingSetSum / samples / 1024d / 1024d,
                 PeakWorkingSetMiB = peakWorkingSet / 1024d / 1024d,
                 GameExitedDuringSample = gameExited,
+                LowMemoryDetected = lowMemoryDetected,
                 GracefulShutdownConfirmed = graceful,
                 ProcessDetectedUtc = detectedAt
             };
@@ -297,6 +371,7 @@ public sealed class BenchmarkRunner(
                 {
                     gameProcess = await WaitForMinecraftProcessAsync(
                         beforeLaunch,
+                        instanceDirectory!,
                         TimeSpan.FromSeconds(5),
                         CancellationToken.None);
                 }
@@ -326,6 +401,7 @@ public sealed class BenchmarkRunner(
 
     private static async Task<Process> WaitForMinecraftProcessAsync(
         HashSet<int> previousProcessIds,
+        string instanceDirectory,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -333,7 +409,7 @@ public sealed class BenchmarkRunner(
         while (timer.Elapsed < timeout)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var candidates = await Task.Run(GetMinecraftProcesses, cancellationToken);
+            var candidates = await Task.Run(() => GetMinecraftProcesses(instanceDirectory), cancellationToken);
             foreach (var processId in candidates)
             {
                 if (previousProcessIds.Contains(processId))
@@ -355,9 +431,29 @@ public sealed class BenchmarkRunner(
             $"Minecraft did not start within {timeout.TotalSeconds:0} seconds. Check the Prism instance, Java runtime, and game log.");
     }
 
-    private static HashSet<int> GetMinecraftProcessIds() => GetMinecraftProcesses();
+    private static HashSet<int> GetMinecraftProcessIds() => GetMinecraftProcesses(null);
 
-    private static HashSet<int> GetMinecraftProcesses()
+    private static string SafeExitCode(Process process)
+    {
+        try { return process.ExitCode.ToString(CultureInfo.InvariantCulture); }
+        catch { return "unavailable"; }
+    }
+
+    private static string TryReadLogTail(string path, int lineCount)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return "";
+            return string.Join(Environment.NewLine, File.ReadLines(path).TakeLast(lineCount));
+        }
+        catch (Exception ex)
+        {
+            return $"Could not read game log: {ex.Message}";
+        }
+    }
+
+    private static HashSet<int> GetMinecraftProcesses(string? targetInstanceDirectory)
     {
         var result = new HashSet<int>();
         var query = new ObjectQuery(
@@ -372,7 +468,10 @@ public sealed class BenchmarkRunner(
             using (item)
             {
                 var commandLine = item["CommandLine"] as string ?? "";
-                if (!IsMinecraftCommandLine(commandLine))
+                var targetsThisInstance = targetInstanceDirectory is not null &&
+                    commandLine.Contains(targetInstanceDirectory, StringComparison.OrdinalIgnoreCase) &&
+                    commandLine.Contains("--gameDir", StringComparison.OrdinalIgnoreCase);
+                if (!targetsThisInstance && !IsMinecraftCommandLine(commandLine))
                     continue;
 
                 if (uint.TryParse(
@@ -389,10 +488,20 @@ public sealed class BenchmarkRunner(
 
     private static bool IsMinecraftCommandLine(string commandLine)
     {
-        return commandLine.Contains("net.minecraft.client.main.Main", StringComparison.OrdinalIgnoreCase) ||
-               commandLine.Contains("net.fabricmc.loader.impl.launch.knot.KnotClient", StringComparison.OrdinalIgnoreCase) ||
-               commandLine.Contains("KnotClient", StringComparison.OrdinalIgnoreCase) &&
+        var hasMinecraftMain =
+            commandLine.Contains("net.minecraft.client.main.Main", StringComparison.OrdinalIgnoreCase) ||
+            commandLine.Contains("net.fabricmc.loader.impl.launch.knot.KnotClient", StringComparison.OrdinalIgnoreCase) ||
+            commandLine.Contains("KnotClient", StringComparison.OrdinalIgnoreCase) ||
+            commandLine.Contains("org.quiltmc.loader.impl.launch.knot.KnotClient", StringComparison.OrdinalIgnoreCase) ||
+            commandLine.Contains("org.multimc.EntryPoint", StringComparison.OrdinalIgnoreCase) ||
+            commandLine.Contains("net.minecraftforge.bootstrap.BootstrapLauncher", StringComparison.OrdinalIgnoreCase);
+        return hasMinecraftMain &&
                commandLine.Contains("--gameDir", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class BenchmarkSafetyStopException : Exception
+    {
+        public BenchmarkSafetyStopException(string message) : base(message) { }
     }
 
     private static async Task<bool> RequestGracefulCloseAsync(Process process)

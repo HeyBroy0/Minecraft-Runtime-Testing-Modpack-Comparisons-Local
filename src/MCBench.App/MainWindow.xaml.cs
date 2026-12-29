@@ -4,6 +4,9 @@ using Microsoft.Win32;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
 
 namespace MCBench;
 
@@ -16,6 +19,8 @@ public partial class MainWindow : Window
     private readonly PlanService _planService;
     private readonly PrismService _prismService;
     private readonly BenchmarkRunner _benchmarkRunner;
+    private readonly GitHubPlanService _githubPlanService;
+    private readonly PrismInstanceProvisioner _instanceProvisioner;
 
     private string? _selectedPlanPath;
     private BenchmarkPlan? _selectedPlan;
@@ -32,6 +37,8 @@ public partial class MainWindow : Window
         _planService = new PlanService(_modules);
         _prismService = new PrismService(_paths);
         _benchmarkRunner = new BenchmarkRunner(_paths, _prismService, _resultsStore, _modules);
+        _githubPlanService = new GitHubPlanService(_paths);
+        _instanceProvisioner = new PrismInstanceProvisioner(_prismService, new ModrinthPackBuilder(_paths));
         Loaded += MainWindow_Loaded;
     }
 
@@ -63,7 +70,7 @@ public partial class MainWindow : Window
         ProcessorText.Text = environment.Processor;
         ArchitectureText.Text = environment.Architecture;
         MemoryText.Text = environment.PhysicalMemoryGiB > 0
-            ? $"{environment.PhysicalMemoryGiB:0.0} GiB"
+            ? $"{environment.PhysicalMemoryGiB:0.0} GiB total / {environment.AvailableMemoryGiB:0.0} GiB available"
             : "Unavailable";
     }
 
@@ -93,8 +100,13 @@ public partial class MainWindow : Window
                             !_selectedPlan.Environment.Client &&
                             !_selectedPlan.Environment.Server &&
                             !_selectedPlan.Environment.Network;
+        var instancesReady = supportedPlan && _selectedPlan!.Variants.All(v =>
+            !string.IsNullOrWhiteSpace(v.PrismInstanceId) &&
+            _prismService.TryGetInstanceDirectory(v.PrismInstanceId, out _));
         RunBenchmarkButton.IsEnabled = _runCancellation is null && prismConfigured &&
-                                       supportedPlan && !string.IsNullOrWhiteSpace(_selectedPlanPath);
+                                       instancesReady && !string.IsNullOrWhiteSpace(_selectedPlanPath);
+        ProvisionInstancesButton.IsEnabled = _runCancellation is null && prismConfigured &&
+                                             supportedPlan && _selectedPlan is not null;
     }
 
     private void SetSelectedPlan(string path, PlanValidationResult result)
@@ -114,10 +126,83 @@ public partial class MainWindow : Window
                           !result.Plan.Environment.Client &&
                           !result.Plan.Environment.Server &&
                           !result.Plan.Environment.Network;
-        PlanSelectionText.Text = processOnly
-            ? $"Selected: {Path.GetFileName(path)} — process observation ready."
-            : $"Selected: {Path.GetFileName(path)} — valid YAML, but this build only runs processObservation plans. FPS/server/network targets are not run.";
+        var instancesReady = processOnly && result.Plan.Variants.All(v =>
+            !string.IsNullOrWhiteSpace(v.PrismInstanceId) &&
+            _prismService.TryGetInstanceDirectory(v.PrismInstanceId, out _));
+        PlanSelectionText.Text = !processOnly
+            ? $"Selected: {Path.GetFileName(path)} — valid YAML, but this build only runs processObservation plans. FPS/server/network targets are not run."
+            : instancesReady
+                ? $"Selected: {Path.GetFileName(path)} — process observation ready."
+                : $"Selected: {Path.GetFileName(path)} — valid; provision Prism instances before running.";
         UpdateRunAvailability();
+    }
+
+    private string? PromptForText(string title, string prompt, string initialValue = "")
+    {
+        var dialog = new Window
+        {
+            Title = title,
+            Owner = this,
+            Width = 760,
+            Height = 210,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = prompt,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+        var input = new TextBox
+        {
+            Text = initialValue,
+            MinWidth = 700,
+            Margin = new Thickness(0, 0, 0, 14)
+        };
+        panel.Children.Add(input);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        var ok = new Button { Content = "Load", MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", MinWidth = 90, IsCancel = true };
+        ok.Click += (_, _) => dialog.DialogResult = true;
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+
+        return dialog.ShowDialog() == true ? input.Text.Trim() : null;
+    }
+
+    private void SaveProvisioningCheckpoint(BenchmarkPlan plan, string? sourcePlanPath)
+    {
+        if (!plan.Variants.Any(v =>
+                !string.IsNullOrWhiteSpace(v.PrismInstanceId) &&
+                _prismService.TryGetInstanceDirectory(v.PrismInstanceId, out _)))
+            return;
+
+        try
+        {
+            var checkpointPath = _planService.SaveGeneratedPlan(plan, _paths.PlansDirectory);
+            if (!string.IsNullOrWhiteSpace(sourcePlanPath) &&
+                File.Exists(sourcePlanPath + ".source.json"))
+            {
+                File.Copy(sourcePlanPath + ".source.json", checkpointPath + ".source.json", true);
+            }
+
+            var validation = _planService.LoadAndValidate(checkpointPath);
+            SetSelectedPlan(checkpointPath, validation);
+            AddActivity($"Provisioning checkpoint saved for retry: {Path.GetFileName(checkpointPath)}");
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Could not save provisioning checkpoint: {ex.Message}");
+        }
     }
 
     private void AddActivity(string message)
@@ -152,7 +237,7 @@ public partial class MainWindow : Window
             SetSelectedPlan(path, result);
             AddActivity($"Starter plan created and selected: {Path.GetFileName(path)}");
             MessageBox.Show(this,
-                $"Created starter plan:\n{path}\n\nLaunch Prism through MCBench first so it uses the portable Data/PrismData profile, then create two separate Fabric 26.3 instances named 'baseline' and 'candidate' inside that profile (or edit the prismInstanceId fields). This first runner measures Java process startup and early-start resource use, not FPS.",
+                $"Created starter plan:\n{path}\n\nThis plan pins Minecraft 26.3 and Fabric Loader 0.20.1 and starts with two clean Fabric variants. To compare a modpack, add exact Modrinth project IDs and immutable version IDs to the candidate mods list. Choose Load from GitHub for a commit-pinned repository plan, or Validate / select plan to use this local file. Then choose Provision Prism instances; MCBench installs Minecraft, Fabric, and pinned mods into its portable Prism profile. Java 25 must be configured in Prism. The current adapter measures process startup and early-start CPU/memory, not FPS.",
                 "Starter plan created", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -189,6 +274,176 @@ public partial class MainWindow : Window
         MessageBox.Show(this, string.Join(Environment.NewLine, lines),
             "Plan validation", MessageBoxButton.OK,
             result.IsValid ? MessageBoxImage.Information : MessageBoxImage.Warning);
+    }
+
+    private async void LoadFromGitHub_Click(object sender, RoutedEventArgs e)
+    {
+        if (_runCancellation is not null)
+            return;
+
+        var rawUrl = PromptForText(
+            "Load benchmark plan from GitHub",
+            "Paste a raw.githubusercontent.com URL to a YAML plan pinned to a full 40-character commit SHA. Branch names and tags are not accepted.");
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            return;
+
+        _runCancellation = new CancellationTokenSource();
+        RunBenchmarkButton.IsEnabled = false;
+        ProvisionInstancesButton.IsEnabled = false;
+        CancelBenchmarkButton.IsEnabled = true;
+        try
+        {
+            AddActivity("Fetching repository benchmark instructions from the pinned commit.");
+            var fetched = await _githubPlanService.FetchPinnedPlanAsync(rawUrl, _runCancellation.Token);
+            var validation = _planService.LoadAndValidate(fetched.LocalPath);
+            SetSelectedPlan(fetched.LocalPath, validation);
+            AddActivity($"Repository plan fetched from commit {fetched.CommitSha}; SHA-256 {fetched.Sha256}.");
+
+            if (!validation.IsValid)
+            {
+                var errors = string.Join(Environment.NewLine, validation.Errors);
+                MessageBox.Show(this, errors, "Repository plan is invalid", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else
+            {
+                var message = $"Loaded and validated plan from commit {fetched.CommitSha}.\nLocal copy: {fetched.LocalPath}";
+                if (validation.Warnings.Count > 0)
+                    message += "\n\nNotes:\n" + string.Join("\n", validation.Warnings);
+                MessageBox.Show(this, message, "Repository plan loaded", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            AddActivity("Repository plan fetch cancelled.");
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Repository plan load failed: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Could not load repository plan", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _runCancellation.Dispose();
+            _runCancellation = null;
+            CancelBenchmarkButton.IsEnabled = false;
+            UpdateRunAvailability();
+            if (_closeAfterRun)
+            {
+                _closeAfterRun = false;
+                Close();
+            }
+        }
+    }
+
+    private async void ProvisionInstances_Click(object sender, RoutedEventArgs e)
+    {
+        if (_runCancellation is not null || _selectedPlan is null || _selectedPlanPath is null)
+            return;
+
+        var validation = _planService.LoadAndValidate(_selectedPlanPath);
+        SetSelectedPlan(_selectedPlanPath, validation);
+        if (!validation.IsValid || validation.Plan is null)
+        {
+            MessageBox.Show(this, "Select a valid repository benchmark plan first.",
+                "Cannot provision instances", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!validation.Plan.Environment.ProcessObservation ||
+            validation.Plan.Environment.Client || validation.Plan.Environment.Server || validation.Plan.Environment.Network)
+        {
+            MessageBox.Show(this,
+                "This build provisions the Fabric process-observation benchmark profile. Client FPS, dedicated-server, and network execution targets are not implemented yet.",
+                "Unsupported benchmark target", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var prismExecutable = PrismPathTextBox.Text.Trim();
+        if (!File.Exists(prismExecutable))
+        {
+            MessageBox.Show(this, "Locate PrismLauncher.exe before provisioning.",
+                "Prism Launcher required", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var plan = validation.Plan;
+        var modCount = plan.Variants.Sum(v => v.Mods.Count);
+        var details = string.Join(Environment.NewLine, plan.Variants.Select(v =>
+        {
+            var modList = v.Mods.Count == 0
+                ? "no third-party mods (clean Fabric)"
+                : string.Join(", ", v.Mods.Take(10).Select(m => $"{m.Source}:{m.Project}@{m.Version}")) +
+                  (v.Mods.Count > 10 ? $", and {v.Mods.Count - 10} more" : "");
+            return $"• {v.Name}: {modList}";
+        }));
+        var confirmation =
+            $"MCBench will create new Prism instances for variants without a verified managed-profile instance, and verify any existing IDs before reuse. Existing instances will not be changed or deleted.\n\n" +
+            $"Minecraft: {plan.Benchmark.MinecraftVersion}\nFabric Loader: {plan.Benchmark.FabricLoaderVersion ?? "(not pinned)"}\n" +
+            $"Java major required by plan: {plan.Benchmark.JavaMajor}\nTotal direct mod references: {modCount}\n\n{details}\n\n" +
+            "Prism will download Minecraft, Fabric and the mod files from pinned Modrinth versions and its trusted CDN. Java 25 must be available/configured in Prism. Review the project/version list above before approving. Continue?";
+        if (MessageBox.Show(this, confirmation, "Provision benchmark instances",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        _runCancellation = new CancellationTokenSource();
+        RunBenchmarkButton.IsEnabled = false;
+        ProvisionInstancesButton.IsEnabled = false;
+        CancelBenchmarkButton.IsEnabled = true;
+        AddActivity("Provisioning started. This creates new isolated Prism instances; no existing instances are modified.");
+
+        try
+        {
+            var progress = new Progress<string>(AddActivity);
+            var instances = await _instanceProvisioner.ProvisionAsync(
+                plan, prismExecutable, progress, _runCancellation.Token);
+
+            for (var i = 0; i < plan.Variants.Count; i++)
+                plan.Variants[i].PrismInstanceId = instances[i].Id;
+
+            var sourceSidecar = _selectedPlanPath + ".source.json";
+            var generatedPath = _planService.SaveGeneratedPlan(plan, _paths.PlansDirectory);
+            if (File.Exists(sourceSidecar))
+                File.Copy(sourceSidecar, generatedPath + ".source.json", true);
+            var generatedValidation = _planService.LoadAndValidate(generatedPath);
+            SetSelectedPlan(generatedPath, generatedValidation);
+            AddActivity($"All {instances.Count} Prism instances provisioned and verified. Generated plan: {Path.GetFileName(generatedPath)}");
+
+            MessageBox.Show(this,
+                $"Provisioned and verified {instances.Count} instances.\n\n" +
+                string.Join(Environment.NewLine, instances.Select(x => $"{x.Name}: {x.Id}")) +
+                $"\n\nGenerated plan: {generatedPath}\n\nNext: configure Java 25 in Prism if it is not already selected, then run the process-observation benchmark. This first runner still does not measure FPS.",
+                "Instances ready", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException)
+        {
+            SaveProvisioningCheckpoint(plan, _selectedPlanPath);
+            AddActivity("Instance provisioning cancelled. Any instances Prism had already created were left untouched.");
+            MessageBox.Show(this,
+                "Provisioning was cancelled. Any Prism instances already imported were preserved and were not deleted. " +
+                "A local checkpoint was saved when an instance ID had already been assigned, so provisioning can be resumed.",
+                "Provisioning cancelled", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            SaveProvisioningCheckpoint(plan, _selectedPlanPath);
+            AddActivity($"Instance provisioning failed: {ex.Message}");
+            MessageBox.Show(this,
+                ex.Message + "\n\nAny Prism instances already created were left untouched. Review the Data/PrismData profile before retrying. " +
+                "A local checkpoint was saved when an instance ID had already been assigned.",
+                "Provisioning failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _runCancellation.Dispose();
+            _runCancellation = null;
+            CancelBenchmarkButton.IsEnabled = false;
+            UpdateRunAvailability();
+            if (_closeAfterRun)
+            {
+                _closeAfterRun = false;
+                Close();
+            }
+        }
     }
 
     private void ImportModule_Click(object sender, RoutedEventArgs e)
@@ -305,7 +560,7 @@ public partial class MainWindow : Window
             return;
 
         CancelBenchmarkButton.IsEnabled = false;
-        AddActivity("Cancellation requested. MCBench will ask the current Minecraft window to close normally; it will not force-kill it.");
+        AddActivity("Cancellation requested. Any instance Prism has already created will be preserved; MCBench will not force-terminate Prism or Minecraft.");
         _runCancellation.Cancel();
     }
 
@@ -347,8 +602,8 @@ public partial class MainWindow : Window
 
             using var launcherProcess = _prismService.Launch(executable, instanceId);
             AddActivity(string.IsNullOrWhiteSpace(instanceId)
-                ? "Prism Launcher started."
-                : $"Prism requested to launch instance '{instanceId}'.");
+                ? $"Prism Launcher started with managed data root '{_paths.PrismDataDirectory}' (process {launcherProcess.Id})."
+                : $"Prism launch requested for instance '{instanceId}' (process {launcherProcess.Id}).");
         }
         catch (Exception ex)
         {
@@ -365,6 +620,6 @@ public partial class MainWindow : Window
         e.Cancel = true;
         _closeAfterRun = true;
         _runCancellation.Cancel();
-        AddActivity("Application close requested. Waiting for benchmark cancellation and graceful game cleanup.");
+        AddActivity("Application close requested. Waiting for the active operation to reach a safe stopping point; Prism and Minecraft will not be force-terminated.");
     }
 }

@@ -10,6 +10,8 @@ public sealed class PlanService(ModuleRegistry modules)
     private const int MaximumPlanBytes = 1024 * 1024;
     private static readonly Regex PrismInstanceIdPattern =
         new(@"^[A-Za-z0-9._-]{1,100}$", RegexOptions.Compiled);
+    private static readonly Regex PlanIdPattern =
+        new(@"^[A-Za-z0-9._-]{1,48}$", RegexOptions.Compiled);
     private static readonly HashSet<string> ServerWorkloads = new(StringComparer.OrdinalIgnoreCase)
     {
         "startup", "chunk_generation", "entities", "block_entities", "redstone", "fluids", "mixed", "tick_sprint"
@@ -51,6 +53,13 @@ public sealed class PlanService(ModuleRegistry modules)
                 warnings.Add("MineBench and PresentMon execution are planned integrations; this build does not execute client FPS tests.");
             if (plan.Environment.ProcessObservation)
                 warnings.Add("The available process-observation module measures launch time, Java CPU use, and memory; it does not measure FPS, frame time, tick rate, or server throughput.");
+            if (plan.Variants.Any(v => v.Mods.Count > 0) &&
+                string.IsNullOrWhiteSpace(plan.Benchmark.FabricLoaderVersion))
+                warnings.Add("Automated Prism provisioning requires an exact benchmark.fabricLoaderVersion.");
+            if (plan.Variants.SelectMany(v => v.Mods).Any(m =>
+                    string.Equals(m.Source, "modrinth", StringComparison.OrdinalIgnoreCase) &&
+                    string.IsNullOrWhiteSpace(m.Version)))
+                warnings.Add("Automated provisioning requires an exact Modrinth version ID for every mod. Floating/latest versions are not resolved during a run.");
 
             return new PlanValidationResult(plan, errors, warnings);
         }
@@ -71,21 +80,40 @@ public sealed class PlanService(ModuleRegistry modules)
         return path;
     }
 
+    public string SaveGeneratedPlan(BenchmarkPlan plan, string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var serializer = new SerializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+        var yaml = serializer.Serialize(plan);
+        if (System.Text.Encoding.UTF8.GetByteCount(yaml) > MaximumPlanBytes)
+            throw new InvalidDataException("Generated plan exceeds the 1 MiB safety limit.");
+
+        var path = Path.Combine(directory, $"provisioned-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.yaml");
+        File.WriteAllText(path, yaml, new System.Text.UTF8Encoding(false));
+        return path;
+    }
+
     private void Validate(BenchmarkPlan plan, List<string> errors, List<string> warnings)
     {
         if (!string.Equals(plan.Schema, "mcbench/v1", StringComparison.Ordinal))
             errors.Add("schema must be mcbench/v1.");
 
-        if (string.IsNullOrWhiteSpace(plan.Benchmark.Id))
-            errors.Add("benchmark.id is required.");
-        if (string.IsNullOrWhiteSpace(plan.Benchmark.Name))
-            errors.Add("benchmark.name is required.");
+        if (string.IsNullOrWhiteSpace(plan.Benchmark.Id) || !PlanIdPattern.IsMatch(plan.Benchmark.Id))
+            errors.Add("benchmark.id must use 1-48 letters, numbers, dots, underscores, or hyphens.");
+        if (string.IsNullOrWhiteSpace(plan.Benchmark.Name) || plan.Benchmark.Name.Length > 120)
+            errors.Add("benchmark.name is required and must be at most 120 characters.");
         if (plan.Benchmark.MinecraftVersion != "26.3")
             errors.Add("This first target currently accepts Minecraft 26.3 plans only.");
         if (!string.Equals(plan.Benchmark.Loader, "fabric", StringComparison.OrdinalIgnoreCase))
             errors.Add("This first target currently accepts the Fabric loader only.");
         if (plan.Benchmark.JavaMajor != 25)
             errors.Add("This first target expects Java 25.");
+        if (plan.Benchmark.FabricLoaderVersion is { Length: > 64 } ||
+            (plan.Benchmark.FabricLoaderVersion is not null &&
+             !Regex.IsMatch(plan.Benchmark.FabricLoaderVersion, @"^[0-9A-Za-z.+_-]{1,64}$")))
+            errors.Add("benchmark.fabricLoaderVersion must be an exact version string of at most 64 supported characters.");
 
         if (!plan.Environment.Client && !plan.Environment.Server &&
             !plan.Environment.Network && !plan.Environment.ProcessObservation)
@@ -102,15 +130,16 @@ public sealed class PlanService(ModuleRegistry modules)
         var instanceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var variant in plan.Variants)
         {
-            if (string.IsNullOrWhiteSpace(variant.Id) || !ids.Add(variant.Id))
-                errors.Add($"Variant IDs must be non-empty and unique (problem at '{variant.Id}').");
+            if (string.IsNullOrWhiteSpace(variant.Id) || !PlanIdPattern.IsMatch(variant.Id) || !ids.Add(variant.Id))
+                errors.Add($"Variant IDs must be 1-48 letters, numbers, dots, underscores, or hyphens and unique (problem at '{variant.Id}').");
             if (string.IsNullOrWhiteSpace(variant.Name) || variant.Name.Length > 120)
                 errors.Add($"Variant '{variant.Id}' needs a name of at most 120 characters.");
 
-            if (plan.Environment.ProcessObservation)
+            if (plan.Environment.ProcessObservation &&
+                !string.IsNullOrWhiteSpace(variant.PrismInstanceId))
             {
                 if (!PrismInstanceIdPattern.IsMatch(variant.PrismInstanceId))
-                    errors.Add($"Variant '{variant.Id}' needs a Prism instance ID using only letters, numbers, dots, underscores, and hyphens (1-100 characters).");
+                    errors.Add($"Variant '{variant.Id}' has an invalid Prism instance ID.");
                 else if (!instanceIds.Add(variant.PrismInstanceId))
                     errors.Add($"Prism instance ID '{variant.PrismInstanceId}' is used by more than one variant.");
             }
@@ -120,8 +149,11 @@ public sealed class PlanService(ModuleRegistry modules)
                 if (!string.Equals(mod.Source, "modrinth", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(mod.Source, "curseforge", StringComparison.OrdinalIgnoreCase))
                     errors.Add($"Variant '{variant.Id}' contains unsupported mod source '{mod.Source}'.");
-                if (string.IsNullOrWhiteSpace(mod.Project))
-                    errors.Add($"Every mod in variant '{variant.Id}' needs a project identifier.");
+                if (string.IsNullOrWhiteSpace(mod.Project) || mod.Project.Length > 100 ||
+                    mod.Project.Any(ch => char.IsControl(ch) || char.IsWhiteSpace(ch)))
+                    errors.Add($"Every mod in variant '{variant.Id}' needs a project identifier of at most 100 non-whitespace characters.");
+                if (mod.Version is { Length: > 100 })
+                    errors.Add($"Mod version reference in variant '{variant.Id}' is too long.");
             }
         }
 
@@ -213,9 +245,10 @@ public sealed class PlanService(ModuleRegistry modules)
 schema: mcbench/v1
 benchmark:
   id: fabric-26.3-starter
-  name: Fabric 26.3 process observation comparison
+  name: Fabric 26.3 clean baseline comparison
   minecraftVersion: "26.3"
   loader: fabric
+  fabricLoaderVersion: "0.20.1"
   javaMajor: 25
 
 environment:
@@ -227,15 +260,13 @@ environment:
 
 variants:
   - id: baseline
-    name: Baseline modpack
-    prismInstanceId: baseline
+    name: Clean Fabric baseline
     mods: []
 
   - id: candidate
     name: Candidate modpack
-    prismInstanceId: candidate
     mods: []
-    # Prepare a separate Prism instance and list exact mod versions here.
+    # Add source: modrinth, project: <project slug or ID>, and version: <exact version ID> entries here.
 
 processObservation:
   module: mcbench-process-observer

@@ -99,6 +99,7 @@ public sealed class ModuleRegistry(PortablePaths paths)
             throw new InvalidDataException("Module ZIP must contain 1 to 3 root-level text files.");
 
         long expandedBytes = 0;
+        var entryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         ZipArchiveEntry? manifestEntry = null;
         var optionalText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in archive.Entries)
@@ -112,6 +113,8 @@ public sealed class ModuleRegistry(PortablePaths paths)
                 throw new InvalidDataException("Symbolic links are not allowed in module packages.");
 
             var name = entry.FullName;
+            if (!entryNames.Add(name))
+                throw new InvalidDataException($"Module ZIP contains a duplicate entry '{name}'.");
             if (name.Equals("module.json", StringComparison.OrdinalIgnoreCase))
             {
                 manifestEntry = entry;

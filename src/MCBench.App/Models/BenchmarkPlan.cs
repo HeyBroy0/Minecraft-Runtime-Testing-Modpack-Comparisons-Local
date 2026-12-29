@@ -19,6 +19,7 @@ public sealed class BenchmarkDefinition
     public string Name { get; set; } = "";
     public string MinecraftVersion { get; set; } = "";
     public string Loader { get; set; } = "";
+    public string? FabricLoaderVersion { get; set; }
     public int JavaMajor { get; set; }
 }
 
