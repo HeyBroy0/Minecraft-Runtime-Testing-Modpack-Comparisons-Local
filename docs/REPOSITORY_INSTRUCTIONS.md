@@ -69,7 +69,7 @@ Replace placeholders with exact values before committing. Choose versions compat
 ## Resolution and trust boundaries
 
 - MCBench resolves each project slug/ID and verifies the exact version's project ID, Minecraft support, Fabric support, and release status.
-- Required dependencies are followed only when Modrinth provides a pinned dependency version ID. If an API response lacks a required dependency version ID, provisioning stops; add the dependency as a direct exact version in the repository plan rather than guessing.
+- Required dependencies are followed only when Modrinth provides a pinned dependency version ID. If a required dependency has no immutable version ID in the API response, provisioning stops rather than guessing. Choose a release whose required dependency graph is fully pinned.
 - Optional and incompatible dependencies are not automatically installed.
 - MCBench generates a local Modrinth .mrpack with exact Minecraft and Fabric dependencies and pinned mod files. Prism's native importer downloads and installs Minecraft, Fabric and the selected mods.
 - MCBench verifies the installed Prism component manifest and every expected mod JAR's size and SHA-512. Unlisted extra JARs block the instance from being used.

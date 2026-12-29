@@ -212,7 +212,7 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
                 var dependencyProject = GetString(dependency, "project_id");
                 if (string.IsNullOrWhiteSpace(dependencyVersion) || string.IsNullOrWhiteSpace(dependencyProject))
                     throw new InvalidDataException(
-                        $"Modrinth version '{versionId}' declares a required dependency without a pinned version ID. Add its exact version to the repository pack instructions or choose a self-contained mod version.");
+                        $"Modrinth version '{versionId}' declares a required dependency without an immutable version ID. MCBench will not guess a version; choose a release whose required dependencies are fully pinned by Modrinth.");
 
                 await AddVersionAsync(
                     dependencyVersion,
