@@ -38,6 +38,23 @@
       "source": "https://github.com/gnembon/fabric-carpet"
     },
     {
+      "id": "chunky",
+      "version": "1.5.116",
+      "kind": "third-party-mod",
+      "role": "chunk-generation-workload",
+      "status": "optional-dependency",
+      "license": "GPL-3.0-only",
+      "source": "https://modrinth.com/mod/chunky"
+    },
+    {
+      "id": "librehardwaremonitor",
+      "kind": "dotnet-library",
+      "role": "cpu-gpu-and-system-sensor-telemetry",
+      "status": "candidate-integration",
+      "license": "MPL-2.0",
+      "source": "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor"
+    },
+    {
       "id": "jfr",
       "kind": "jdk-tooling",
       "role": "jvm-runtime-profiling",
