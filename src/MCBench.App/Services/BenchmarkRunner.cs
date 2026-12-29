@@ -363,8 +363,9 @@ public sealed class BenchmarkRunner(
         }
         finally
         {
-            // Cancellation while Prism is starting gets a short discovery grace period, then a
-            // graceful close request. No Process.Kill/TerminateProcess fallback is ever used.
+            // If cancellation occurs while Prism is starting, continue bounded discovery for the
+            // configured launch timeout so a late-starting client can still receive a graceful
+            // close request. No Process.Kill/TerminateProcess fallback is ever used.
             if (gameProcess is null && prismProcess is not null)
             {
                 try
@@ -372,7 +373,7 @@ public sealed class BenchmarkRunner(
                     gameProcess = await WaitForMinecraftProcessAsync(
                         beforeLaunch,
                         instanceDirectory!,
-                        TimeSpan.FromSeconds(5),
+                        TimeSpan.FromSeconds(waitTimeoutSeconds),
                         CancellationToken.None);
                 }
                 catch
