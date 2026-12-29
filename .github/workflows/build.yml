@@ -1,0 +1,36 @@
+name: Build portable Windows app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore src/MCBench.App/MCBench.App.csproj
+      - name: Build
+        run: dotnet build src/MCBench.App/MCBench.App.csproj -c Release --no-restore
+      - name: Publish portable x64
+        shell: pwsh
+        run: ./scripts/publish-portable.ps1
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MCBench-portable-win-x64
+          path: artifacts/portable/
+          if-no-files-found: error
+          retention-days: 14

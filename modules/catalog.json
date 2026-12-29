@@ -1,0 +1,65 @@
+{
+  "schema": "mcbench-module-catalog/v1",
+  "minecraftTarget": "26.3",
+  "loaderTarget": "fabric",
+  "modules": [
+    {
+      "id": "minebench",
+      "version": "0.1.1+26.3-fabric",
+      "kind": "third-party-benchmark-mod",
+      "role": "client-rendering",
+      "status": "integration-planned",
+      "license": "AGPL-3.0-or-later",
+      "source": "https://github.com/Deftu/MineBench",
+      "artifact": "https://modrinth.com/mod/minebench"
+    },
+    {
+      "id": "presentmon",
+      "kind": "external-telemetry-tool",
+      "role": "windows-frame-presentation",
+      "status": "integration-planned",
+      "license": "MIT",
+      "source": "https://github.com/GameTechDev/PresentMon"
+    },
+    {
+      "id": "spark",
+      "kind": "third-party-mod",
+      "role": "server-profiler-and-health-metrics",
+      "status": "optional-dependency",
+      "license": "GPL-3.0",
+      "source": "https://github.com/lucko/spark"
+    },
+    {
+      "id": "carpet",
+      "kind": "third-party-mod",
+      "role": "server-workload-controls",
+      "status": "optional-dependency",
+      "license": "MIT",
+      "source": "https://github.com/gnembon/fabric-carpet"
+    },
+    {
+      "id": "jfr",
+      "kind": "jdk-tooling",
+      "role": "jvm-runtime-profiling",
+      "status": "available-with-managed-jdk",
+      "license": "see-selected-jdk-distribution",
+      "source": "https://docs.oracle.com/en/java/javase/25/docs/technotes/guides/jfr/"
+    },
+    {
+      "id": "mcbench-server",
+      "kind": "first-party-fabric-mod",
+      "role": "deterministic-server-computation",
+      "status": "planned",
+      "license": "project-code",
+      "source": null
+    },
+    {
+      "id": "mcbench-network",
+      "kind": "first-party-fabric-mod",
+      "role": "controlled-client-server-network-workloads",
+      "status": "planned",
+      "license": "project-code",
+      "source": null
+    }
+  ]
+}
