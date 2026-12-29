@@ -4,7 +4,9 @@ A portable, local-first Minecraft benchmarking workbench. The first target is Wi
 
 ## Status
 
-**Milestone 1 — foundation in progress.** This repository establishes the desktop shell, portable workspace, YAML plan validation, Prism Launcher integration, SQLite result store, and CI packaging path. It does not yet run benchmarks automatically. The runner and benchmark modules will be added in later milestones.
+**Milestone 1 — desktop foundation built; end-to-end benchmark execution is not implemented yet.** The app builds as a self-contained Windows x64 executable and includes portable workspace setup, hardware/environment detection, YAML plan validation, basic Prism Launcher integration, and SQLite schema initialization. It does not yet provision Minecraft instances or mods, execute benchmark workloads, capture telemetry, compare results, or synchronize with GitHub.
+
+See [the current project checkpoint](docs/PROJECT_CHECKPOINT.md) for the verified implementation status, known gaps, design constraints, and recommended next steps.
 
 ## Design principles
 
@@ -33,12 +35,12 @@ Server and network benchmark engines are planned as dedicated Fabric modules. Cl
 Requires the .NET 10 SDK and Windows.
 
 ```powershell
-dotnet restore .\src\MCBench.App\MCBench.App.csproj
-dotnet build .\src\MCBench.App\MCBench.App.csproj -c Release
-.\scripts\publish-portable.ps1
+dotnet restore ./src/MCBench.App/MCBench.App.csproj
+dotnet build ./src/MCBench.App/MCBench.App.csproj -c Release
+./scripts/publish-portable.ps1
 ```
 
-The publish script creates a self-contained Windows x64 build in `artifacts\portable\`. It does not currently bundle third-party launcher or Java binaries; those are provisioned into the portable workspace.
+The publish script creates a self-contained Windows x64 build in `artifacts/portable/`. It does not currently bundle third-party launcher or Java binaries; those are provisioned into the portable workspace.
 
 ## Run
 
@@ -54,7 +56,8 @@ The publish script creates a self-contained Windows x64 build in `artifacts\port
 - `plans/` — checked-in example benchmark plans
 - `schemas/` — machine-readable JSON schemas
 - `modules/` — module catalog and manifest examples
-- `docs/` — architecture, milestones, and third-party license notes
+- `docs/PROJECT_CHECKPOINT.md` — authoritative development handoff and next steps
+- `docs/` — architecture, integrations, and third-party license notes
 - `.github/workflows/` — Windows build workflow
 
 ## Benchmark comparability notes
