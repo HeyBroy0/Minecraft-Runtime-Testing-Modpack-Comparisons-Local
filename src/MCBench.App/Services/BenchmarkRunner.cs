@@ -468,11 +468,19 @@ public sealed class BenchmarkRunner(
             using (item)
             {
                 var commandLine = item["CommandLine"] as string ?? "";
-                var targetsThisInstance = targetInstanceDirectory is not null &&
-                    commandLine.Contains(targetInstanceDirectory, StringComparison.OrdinalIgnoreCase) &&
-                    commandLine.Contains("--gameDir", StringComparison.OrdinalIgnoreCase);
-                if (!targetsThisInstance && !IsMinecraftCommandLine(commandLine))
-                    continue;
+                if (targetInstanceDirectory is null)
+                {
+                    if (!IsMinecraftCommandLine(commandLine))
+                        continue;
+                }
+                else
+                {
+                    var normalizedCommandLine = commandLine.Replace('/', (char)92);
+                    var normalizedInstancePath = targetInstanceDirectory.Replace('/', (char)92);
+                    if (!normalizedCommandLine.Contains(normalizedInstancePath, StringComparison.OrdinalIgnoreCase) ||
+                        !normalizedCommandLine.Contains("--gameDir", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                }
 
                 if (uint.TryParse(
                         Convert.ToString(item["ProcessId"], CultureInfo.InvariantCulture),
