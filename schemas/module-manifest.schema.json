@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mcbench.local/schemas/module-manifest.schema.json",
+  "title": "MCBench data-only module manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "name", "description", "minecraftVersion", "loader", "adapter"],
+  "properties": {
+    "schema": { "const": "mcbench-module/v1" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$" },
+    "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 1000 },
+    "minecraftVersion": { "const": "26.3" },
+    "loader": { "const": "fabric" },
+    "adapter": { "const": "minecraft-process-observer" },
+    "license": { "type": ["string", "null"], "maxLength": 120 },
+    "source": { "type": ["string", "null"], "maxLength": 500 }
+  }
+}

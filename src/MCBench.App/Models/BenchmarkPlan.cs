@@ -9,6 +9,7 @@ public sealed class BenchmarkPlan
     public ClientDefinition? Client { get; set; }
     public ServerDefinition? Server { get; set; }
     public NetworkDefinition? Network { get; set; }
+    public ProcessObservationDefinition? ProcessObservation { get; set; }
     public ResultsDefinition Results { get; set; } = new();
 }
 
@@ -26,6 +27,7 @@ public sealed class EnvironmentDefinition
     public bool Client { get; set; }
     public bool Server { get; set; }
     public bool Network { get; set; }
+    public bool ProcessObservation { get; set; }
     public string Execution { get; set; } = "sequential";
 }
 
@@ -33,6 +35,7 @@ public sealed class BenchmarkVariant
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    public string PrismInstanceId { get; set; } = "";
     public List<ModReference> Mods { get; set; } = [];
 }
 
@@ -64,6 +67,14 @@ public sealed class NetworkDefinition
     public string Topology { get; set; } = "loopback";
     public int Repetitions { get; set; } = 3;
     public List<string> Scenarios { get; set; } = [];
+}
+
+public sealed class ProcessObservationDefinition
+{
+    public string Module { get; set; } = "mcbench-process-observer";
+    public int Repetitions { get; set; } = 1;
+    public int WaitTimeoutSeconds { get; set; } = 120;
+    public int SampleSeconds { get; set; } = 30;
 }
 
 public sealed class ResultsDefinition

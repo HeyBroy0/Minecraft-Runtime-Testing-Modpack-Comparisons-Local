@@ -1,12 +1,15 @@
+using System.Text.RegularExpressions;
 using MCBench.Models;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
 namespace MCBench.Services;
 
-public sealed class PlanService
+public sealed class PlanService(ModuleRegistry modules)
 {
     private const int MaximumPlanBytes = 1024 * 1024;
+    private static readonly Regex PrismInstanceIdPattern =
+        new(@"^[A-Za-z0-9._-]{1,100}$", RegexOptions.Compiled);
     private static readonly HashSet<string> ServerWorkloads = new(StringComparer.OrdinalIgnoreCase)
     {
         "startup", "chunk_generation", "entities", "block_entities", "redstone", "fluids", "mixed", "tick_sprint"
@@ -41,11 +44,13 @@ public sealed class PlanService
 
             Validate(plan, errors, warnings);
             if (plan.Environment.Server)
-                warnings.Add("The dedicated-server execution module is declared in the plan but is not implemented in Milestone 1.");
+                warnings.Add("The dedicated-server execution module is declared in the plan but is not implemented.");
             if (plan.Environment.Network)
-                warnings.Add("The network execution module is declared in the plan but is not implemented in Milestone 1.");
+                warnings.Add("The network execution module is declared in the plan but is not implemented.");
             if (plan.Environment.Client)
-                warnings.Add("MineBench and PresentMon execution are planned integrations; this milestone validates plans only.");
+                warnings.Add("MineBench and PresentMon execution are planned integrations; this build does not execute client FPS tests.");
+            if (plan.Environment.ProcessObservation)
+                warnings.Add("The available process-observation module measures launch time, Java CPU use, and memory; it does not measure FPS, frame time, tick rate, or server throughput.");
 
             return new PlanValidationResult(plan, errors, warnings);
         }
@@ -66,7 +71,7 @@ public sealed class PlanService
         return path;
     }
 
-    private static void Validate(BenchmarkPlan plan, List<string> errors, List<string> warnings)
+    private void Validate(BenchmarkPlan plan, List<string> errors, List<string> warnings)
     {
         if (!string.Equals(plan.Schema, "mcbench/v1", StringComparison.Ordinal))
             errors.Add("schema must be mcbench/v1.");
@@ -82,20 +87,33 @@ public sealed class PlanService
         if (plan.Benchmark.JavaMajor != 25)
             errors.Add("This first target expects Java 25.");
 
-        if (!plan.Environment.Client && !plan.Environment.Server && !plan.Environment.Network)
+        if (!plan.Environment.Client && !plan.Environment.Server &&
+            !plan.Environment.Network && !plan.Environment.ProcessObservation)
             errors.Add("At least one environment target must be true.");
         if (!string.Equals(plan.Environment.Execution, "sequential", StringComparison.OrdinalIgnoreCase))
-            errors.Add("environment.execution must be sequential in the first target.");
+            errors.Add("environment.execution must be sequential in this target.");
 
         if (plan.Variants.Count < 2)
             errors.Add("At least two variants are required for a comparison.");
+        if (plan.Environment.ProcessObservation && plan.Variants.Count > 4)
+            errors.Add("Process observation is limited to 4 variants per run.");
+
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var instanceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var variant in plan.Variants)
         {
             if (string.IsNullOrWhiteSpace(variant.Id) || !ids.Add(variant.Id))
                 errors.Add($"Variant IDs must be non-empty and unique (problem at '{variant.Id}').");
-            if (string.IsNullOrWhiteSpace(variant.Name))
-                errors.Add($"Variant '{variant.Id}' needs a name.");
+            if (string.IsNullOrWhiteSpace(variant.Name) || variant.Name.Length > 120)
+                errors.Add($"Variant '{variant.Id}' needs a name of at most 120 characters.");
+
+            if (plan.Environment.ProcessObservation)
+            {
+                if (!PrismInstanceIdPattern.IsMatch(variant.PrismInstanceId))
+                    errors.Add($"Variant '{variant.Id}' needs a Prism instance ID using only letters, numbers, dots, underscores, and hyphens (1-100 characters).");
+                else if (!instanceIds.Add(variant.PrismInstanceId))
+                    errors.Add($"Prism instance ID '{variant.PrismInstanceId}' is used by more than one variant.");
+            }
 
             foreach (var mod in variant.Mods)
             {
@@ -157,6 +175,27 @@ public sealed class PlanService
             }
         }
 
+        if (plan.Environment.ProcessObservation)
+        {
+            if (plan.ProcessObservation is null)
+                errors.Add("environment.processObservation is true but processObservation settings are missing.");
+            else
+            {
+                if (!modules.SupportsAdapter(plan.ProcessObservation.Module, "minecraft-process-observer"))
+                    errors.Add($"Process observation module '{plan.ProcessObservation.Module}' is not installed or does not use a supported built-in adapter.");
+                if (plan.ProcessObservation.Repetitions is < 1 or > 3)
+                    errors.Add("processObservation.repetitions must be between 1 and 3.");
+                if (plan.ProcessObservation.WaitTimeoutSeconds is < 15 or > 180)
+                    errors.Add("processObservation.waitTimeoutSeconds must be between 15 and 180.");
+                if (plan.ProcessObservation.SampleSeconds is < 10 or > 120)
+                    errors.Add("processObservation.sampleSeconds must be between 10 and 120.");
+            }
+        }
+        else if (plan.ProcessObservation is not null)
+        {
+            errors.Add("processObservation settings are present but environment.processObservation is false.");
+        }
+
         if (plan.Results.Formats.Count == 0 ||
             plan.Results.Formats.Any(f => f is not ("json" or "csv")))
             errors.Add("results.formats must contain json and/or csv.");
@@ -174,54 +213,35 @@ public sealed class PlanService
 schema: mcbench/v1
 benchmark:
   id: fabric-26.3-starter
-  name: Fabric 26.3 starter comparison
+  name: Fabric 26.3 process observation comparison
   minecraftVersion: "26.3"
   loader: fabric
   javaMajor: 25
 
 environment:
-  client: true
-  server: true
-  network: true
+  client: false
+  server: false
+  network: false
+  processObservation: true
   execution: sequential
 
 variants:
   - id: baseline
-    name: Vanilla Fabric baseline
+    name: Baseline modpack
+    prismInstanceId: baseline
     mods: []
 
   - id: candidate
-    name: Candidate mod list
+    name: Candidate modpack
+    prismInstanceId: candidate
     mods: []
-    # Add exact project IDs and version IDs before execution.
+    # Prepare a separate Prism instance and list exact mod versions here.
 
-client:
-  module: minebench
-  suite: default
-  repetitions: 3
-  settings: preset
-
-server:
-  module: mcbench-server
-  repetitions: 3
-  workloads:
-    - startup
-    - chunk_generation
-    - entities
-    - block_entities
-    - redstone
-    - fluids
-    - mixed
-    - tick_sprint
-
-network:
-  module: mcbench-network
-  topology: loopback
-  repetitions: 3
-  scenarios:
-    - basic_traffic
-    - mixed_packet_load
-    - concurrent_clients
+processObservation:
+  module: mcbench-process-observer
+  repetitions: 1
+  waitTimeoutSeconds: 120
+  sampleSeconds: 30
 
 results:
   formats:

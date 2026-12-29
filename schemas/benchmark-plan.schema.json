@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/HeyBroy0/Minecraft-Runtime-Testing-Modpack-Comparisons-Local/blob/main/schemas/benchmark-plan.schema.json",
+  "$id": "https://mcbench.local/schemas/benchmark-plan.schema.json",
   "title": "MCBench benchmark plan",
   "type": "object",
   "additionalProperties": false,
@@ -12,7 +12,7 @@
       "additionalProperties": false,
       "required": ["id", "name", "minecraftVersion", "loader", "javaMajor"],
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,48}$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "minecraftVersion": { "const": "26.3" },
         "loader": { "const": "fabric" },
@@ -27,7 +27,8 @@
         "client": { "type": "boolean" },
         "server": { "type": "boolean" },
         "network": { "type": "boolean" },
-        "execution": { "enum": ["sequential"] }
+        "processObservation": { "type": "boolean", "default": false },
+        "execution": { "const": "sequential" }
       }
     },
     "variants": {
@@ -40,6 +41,7 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,48}$" },
           "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "prismInstanceId": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$" },
           "mods": {
             "type": "array",
             "items": {
@@ -94,6 +96,17 @@
         }
       }
     },
+    "processObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "repetitions", "waitTimeoutSeconds", "sampleSeconds"],
+      "properties": {
+        "module": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "repetitions": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "waitTimeoutSeconds": { "type": "integer", "minimum": 15, "maximum": 180 },
+        "sampleSeconds": { "type": "integer", "minimum": 10, "maximum": 120 }
+      }
+    },
     "results": {
       "type": "object",
       "additionalProperties": false,
@@ -103,5 +116,26 @@
         "upload": { "type": "boolean" }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "environment": {
+            "properties": { "processObservation": { "const": true } },
+            "required": ["processObservation"]
+          }
+        }
+      },
+      "then": {
+        "required": ["processObservation"],
+        "properties": {
+          "variants": {
+            "maxItems": 4,
+            "items": { "required": ["prismInstanceId"] }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -2,72 +2,78 @@
 
 A portable, local-first Minecraft benchmarking workbench. The first target is Windows 11 x64, Minecraft 26.3, Fabric, and Java 25.
 
-## Status
+## Current status
 
-**Milestone 1 — desktop foundation built; end-to-end benchmark execution is not implemented yet.** The app builds as a self-contained Windows x64 executable and includes portable workspace setup, hardware/environment detection, YAML plan validation, basic Prism Launcher integration, and SQLite schema initialization. It does not yet provision Minecraft instances or mods, execute benchmark workloads, capture telemetry, compare results, or synchronize with GitHub.
+**Milestone 2 — safe process-observation runner implemented; in-game benchmark engines remain in progress.**
 
-See [the current project checkpoint](docs/PROJECT_CHECKPOINT.md) for the verified implementation status, known gaps, design constraints, and recommended next steps.
+This build can run a sequential comparison using manually prepared Prism Launcher instances. It measures the time from the Prism launch request to detection of the Minecraft Java process, then samples that process's CPU time and working-set memory for a bounded window. It writes JSON and CSV observations and persists run metadata and artifact hashes in SQLite.
 
-## Design principles
+This is **not an FPS, frame-time, tick-rate, server-throughput, or network benchmark**. It does not yet execute MineBench, PresentMon, spark, Carpet, Chunky, JFR, or custom Fabric workloads. Process measurements describe launch and early-start behavior, not steady-state gameplay. The application does not provision instances, install mods, or modify Minecraft worlds.
 
-- **Portable:** keep application data, Prism instances, managed Java runtimes, plans, modules, results, and logs under the `Data/` directory beside `MCBench.exe`.
-- **Reproducible:** store exact Minecraft, loader, Java, mod project/version, module, workload, and environment information with each run.
-- **Declarative plans:** benchmark plans are YAML data, not arbitrary scripts. A plan cannot run PowerShell, shell commands, or executable code.
-- **Extensible:** workload modules are separately versioned packages with a manifest, compatibility declaration, integrity hash, and explicit install approval.
-- **Local-first:** no results leave the machine unless upload is explicitly enabled and configured.
-- **Comparable:** run repetitions, alternate variants, preserve raw observations, and report medians and spread rather than hiding variance.
+## Safety and execution model
 
-## First target
+- Runs one Minecraft instance at a time. The runner refuses to start while another Minecraft Java process is detected.
+- Maximum 4 variants, 3 repetitions, 120-second sampling windows, and a 30-minute total run budget.
+- Minecraft process discovery has a bounded timeout. If the game does not start, the run fails rather than waiting indefinitely.
+- Cancellation and normal completion request a standard window close. MCBench never calls Process.Kill, taskkill, or TerminateProcess. If the game does not close, the run stops before launching the next variant and asks you to close it manually.
+- Module ZIPs are data-only: root-level module.json, optional README.md, and optional LICENSE text files. Executables, JARs, DLLs, scripts, native libraries, nested paths, and symlinks are rejected.
+- Module manifests can select only adapters compiled into the app. Imported packages cannot add executable adapters or run code in the desktop process.
+- Results are local. Upload remains opt-in and is not implemented in this build.
 
-- Windows 11 x64
-- Minecraft 26.3
-- Fabric Loader
-- Java 25
-- Prism Launcher (portable data root)
-- MineBench for client rendering measurements
-- PresentMon for Windows frame-presentation telemetry
-- spark, Carpet, and JDK Flight Recorder as optional server-side instrumentation
+These guardrails reduce MCBench's contribution to resource contention; they cannot guarantee that Minecraft, a third-party mod, a graphics driver, or Windows itself will never crash. Back up important worlds and use disposable test instances.
 
-Server and network benchmark engines are planned as dedicated Fabric modules. Client rendering must remain visible and actively rendering; background/minimized client runs are not considered valid FPS measurements.
+## First runnable workflow
+
+1. Install the .NET 10 SDK if building from source. On Windows, build with the commands below.
+2. Start MCBench, choose Locate launcher, and select your existing PrismLauncher.exe.
+3. Choose Launch Prism from MCBench. This opens the MCBench-managed portable Prism data root under Data/PrismData. Create two independent Minecraft 26.3 / Fabric / Java 25 instances inside that profile. Give them short IDs such as baseline and candidate; do not create them in a separate Prism profile. The IDs must match the prismInstanceId values in the plan.
+4. Choose Create starter plan. Edit Data/Plans/fabric-26.3-starter.yaml if your instance IDs differ. Prepare the modpack variants manually in their separate Prism instances.
+5. Keep all Minecraft clients closed. MCBench refuses to start if it detects an already-running Minecraft Java process.
+6. Choose Validate / select plan, then Run benchmark. Each variant is launched sequentially, sampled, and asked to close normally before the next one starts.
+7. Find result.json and observations.csv under Data/Results/<run-id>/. SQLite metadata is stored in Data/Database/mcbench.sqlite.
+
+The process observer detects supported Minecraft Java command lines through Windows Management Instrumentation (WMI). If WMI cannot enumerate process command lines, MCBench fails before launching a benchmark. It does not request administrator elevation.
+
+## Add modules
+
+The importer accepts ZIP files containing only root-level text metadata. An example manifest is at modules/examples/process-observer/module.json. Create a ZIP with the manifest and optional documentation:
+
+    Compress-Archive -Path .\modules\examples\process-observer\module.json, .\modules\examples\process-observer\README.md -DestinationPath .\community-process-observer.zip
+
+Import the ZIP in the app. The module must target Minecraft 26.3 / Fabric and reference a built-in adapter. To use the imported profile, set processObservation.module in your YAML plan to its manifest ID.
+
+This is deliberately a metadata extension point, not arbitrary plug-in execution. Adding a new workload implementation requires a reviewed MCBench code change and a new built-in adapter. Minecraft mod JARs are separate third-party software; install them into Prism instances manually and review their origins and licenses.
 
 ## Build
 
 Requires the .NET 10 SDK and Windows.
 
-```powershell
-dotnet restore ./src/MCBench.App/MCBench.App.csproj
-dotnet build ./src/MCBench.App/MCBench.App.csproj -c Release
-./scripts/publish-portable.ps1
-```
+    dotnet restore ./src/MCBench.App/MCBench.App.csproj
+    dotnet build ./src/MCBench.App/MCBench.App.csproj -c Release
+    ./scripts/publish-portable.ps1
 
-The publish script creates a self-contained Windows x64 build in `artifacts/portable/`. It does not currently bundle third-party launcher or Java binaries; those are provisioned into the portable workspace.
-
-## Run
-
-1. Start `MCBench.exe`.
-2. Choose **Create starter plan** to create a local YAML plan.
-3. Choose **Validate plan** to check its schema and workload declarations.
-4. Choose **Locate PrismLauncher.exe** and then **Launch Prism** to initialise the managed Prism data root.
-5. Use Prism to authenticate and create/import the Fabric 26.3 instances. Automated instance and mod installation is a later milestone.
+The publish script creates a self-contained Windows x64 build in artifacts/portable/. It does not bundle third-party launcher or Java binaries.
 
 ## Repository layout
 
-- `src/MCBench.App/` — WPF desktop application and portable runtime services
-- `plans/` — checked-in example benchmark plans
-- `schemas/` — machine-readable JSON schemas
-- `modules/` — module catalog and manifest examples
-- `docs/PROJECT_CHECKPOINT.md` — authoritative development handoff and next steps
-- `docs/` — architecture, integrations, and third-party license notes
-- `.github/workflows/` — Windows build workflow
+- src/MCBench.App/ — WPF application, plan models, runner, module registry, and storage
+- plans/ — example benchmark plans
+- schemas/ — machine-readable benchmark-plan and module-manifest schemas
+- modules/ — module catalog and data-only package examples
+- docs/ARCHITECTURE.md — runtime boundaries and safety model
+- docs/INTEGRATIONS.md — future third-party integration candidates
+- docs/PROJECT_CHECKPOINT.md — implementation status and remaining work
+- .github/workflows/ — Windows build and portable packaging
 
-## Benchmark comparability notes
+## Remaining benchmark milestones
 
-- Server throughput and real-time tick health are separate measurements.
-- Loopback networking measures the local TCP/IP and Minecraft packet-processing path, not Wi-Fi/LAN performance.
-- Client and server tests run sequentially by default to avoid competing for the same CPU and memory.
-- Thermal throttling, focus loss, background load, invalid/missing telemetry, and excessive run-to-run variation must be marked in the result.
-- A benchmark result records the benchmark plan commit and all downloaded artifact hashes.
+1. MineBench client workload launch/configuration, structured in-game result import, and PresentMon parsing for FPS/frame-time results.
+2. Isolated Prism instance provisioning and exact mod/version resolution from official project APIs.
+3. Server workload harness with tick health versus fixed-work throughput reported separately.
+4. Network workload module with explicit loopback versus physical LAN labeling.
+5. Telemetry quality checks, repeatability analysis, medians/dispersion, comparisons, and report export.
+6. Reviewed module adapter additions and optional GitHub plan synchronization. No credentials or results should be uploaded by default.
 
-## License and personal use
+## Licensing
 
-No license has been added for the original MCBench code yet. Third-party projects retain their own licenses; see [Third-party software and licenses](docs/THIRD_PARTY_AND_LICENSES.md). Private use generally does not trigger GPL/AGPL source-distribution requirements, but publishing or sharing modified copies can. This is a practical summary, not legal advice.
+No license has been added for original MCBench code. Third-party projects retain their own licenses; see docs/THIRD_PARTY_AND_LICENSES.md. Do not bundle Prism, Java, Minecraft assets, mods, or telemetry binaries without reviewing the exact redistribution terms.

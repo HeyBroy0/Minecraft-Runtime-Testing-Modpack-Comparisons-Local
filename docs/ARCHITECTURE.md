@@ -2,66 +2,73 @@
 
 ## Runtime boundaries
 
-MCBench is the desktop orchestrator. It should not implement a Minecraft launcher, mod downloader, game renderer, or JVM profiler from scratch.
+MCBench is the desktop orchestrator. It does not implement a Minecraft launcher, mod downloader, renderer, or JVM profiler from scratch.
 
-- **MCBench desktop app:** validates plans, provisions portable paths, starts external processes, coordinates test state, records measurements, and presents comparisons.
-- **Prism Launcher:** owns Minecraft authentication, instance metadata, assets, libraries, and launch configuration. MCBench uses Prism's documented command-line interface.
-- **Fabric benchmark modules:** execute deterministic work inside the Minecraft client or dedicated server and export structured result files.
-- **External telemetry:** PresentMon captures Windows presentation events; JFR records JVM events; optional hardware telemetry can be added later.
-- **SQLite:** stores run metadata, module versions, environment fingerprints, and artifact references. Large raw outputs remain files under Results.
+- **MCBench desktop app:** validates declarative plans, provisions portable paths, starts Prism, coordinates bounded runs, captures process-level observations, and stores results.
+- **Prism Launcher:** owns Minecraft authentication, instance metadata, assets, libraries, and launch configuration. MCBench invokes its command-line interface with a validated instance ID.
+- **Minecraft-side workload modules:** intended to execute deterministic work inside the Minecraft client or dedicated server and export structured results. These in-game adapters are not implemented in this build.
+- **Windows Management Instrumentation:** used to identify newly started Java processes whose command line matches supported Minecraft launch classes. Failure to inspect process command lines aborts before launch.
+- **SQLite:** stores run metadata and artifact hashes. JSON/CSV files remain under Results.
 
 ## Portable workspace
 
-The app derives its workspace from its executable directory. It does not write benchmark data into AppData or the user's default Minecraft folder.
+The app derives its workspace from its executable directory:
 
     MCBench/
       MCBench.exe
       Data/
-        Tools/Prism/       # Prism executable and supporting files, added by user/bootstrapper
-        PrismData/         # passed to Prism using -d
-        Java/              # managed Java distributions
+        Tools/Prism/
+        PrismData/
+        Java/
         Plans/
-        Modules/
-        Results/
+        Modules/<module-id>/<version>/
+        Results/<run-id>/
         Cache/
         Logs/
         Database/mcbench.sqlite
 
-Moving the entire directory should preserve paths relative to the application. Settings store the Prism executable path; a later milestone should normalize paths inside the portable root to relative paths.
+Moving the entire directory should preserve paths relative to the application. Prism settings currently store the selected executable path.
 
 ## Plan and module trust model
 
 - Plans are YAML data deserialized into fixed C# model types.
 - Duplicate YAML keys are rejected and plans are limited to 1 MiB.
-- Unknown module IDs and workload IDs are rejected by the validator.
+- Variant and Prism instance IDs are validated; process-observation runs are limited to four variants and three repetitions.
 - A plan never names an executable, command line, script, DLL, or arbitrary file path.
-- Module archives require a manifest, compatible Minecraft/loader declaration, SHA-256 verification, and explicit user approval before installation.
-- Downloaded modules are not loaded into the desktop process. Minecraft-side JARs run in the separate Java process managed by Prism.
-- GitHub-sourced plans are pinned to a commit SHA and reviewed before execution.
-- Uploading is opt-in and disabled by default.
+- Module ZIP packages are limited to 2 MiB and 512 KiB expanded text. Only root-level module.json, README.md, and LICENSE files are accepted.
+- ZIP paths, symbolic links, executable file extensions, nested paths, and other payload entries are rejected. The importer reads text entries and writes only approved text files into the portable module directory.
+- A module's adapter must be on the desktop application's built-in allowlist. Importing metadata cannot add executable code, load a managed assembly, or run a script.
+- Minecraft mod JARs are not module ZIP payloads; users install third-party mods separately through Prism and must review them as executable code in the Minecraft process.
+- Uploading is disabled and not implemented.
 
-The current implementation validates plan fields and workload identifiers. It does not yet download mods, install modules, launch benchmark instances, or execute tests.
+## Implemented execution slice
 
-## Execution model
+This build implements one process-observation adapter:
 
-Default mode is sequential:
+1. Validate that the plan enables only environment.processObservation.
+2. Confirm PrismLauncher.exe exists and each variant maps to a distinct, validated Prism instance ID.
+3. Query WMI for existing Minecraft Java processes. If one is already active, refuse the run to avoid resource overlap.
+4. Launch the Prism instance and detect a newly created Java process with a supported Minecraft command line. Process discovery is bounded by the plan's timeout.
+5. Sample process CPU time and working-set memory once per second for 10–120 seconds.
+6. Request normal window close and wait up to 12 seconds. Never forcibly terminate the process.
+7. Stop the whole run if the game remains open; do not launch another variant concurrently.
+8. Write result.json and observations.csv, plus SQLite metadata and SHA-256 hashes.
+9. Enforce a 30-minute whole-run budget. All variants and repetitions run sequentially.
 
-1. Resolve and freeze mod versions for every variant.
-2. Create isolated client and server instances from a known base.
-3. Provision or select the pinned Java runtime and Fabric loader.
-4. Run warm-up, then measurement windows; record system telemetry.
-5. Stop and restore the test instance/world before the next variant.
-6. Repeat with interleaved baseline/candidate ordering where practical.
-7. Validate raw result files, calculate median and dispersion, and store a manifest.
+The startup interval is measured from the Prism launch request to detection of the Minecraft Java process. Sampling starts as soon as that process appears. This is early-start process telemetry, **not title-screen readiness or steady-state gameplay performance**.
 
-The network integration suite is a special case: it starts the server and one or more clients concurrently. Loopback tests characterize the host networking stack and Minecraft packet-processing path. They are not a measurement of Wi-Fi or Internet performance.
+## Future execution model
+
+The next client benchmark requires a version-pinned in-game workload and telemetry collector. A complete FPS path should launch a manually prepared instance, coordinate MineBench's in-game workload and output, capture PresentMon presentation events, validate focus/visibility, and preserve raw traces. Server and network engines need separate adapters and bounded lifecycle contracts.
+
+Do not add arbitrary host command execution to plans or metadata packages. External tools must be called only through narrowly scoped, reviewed adapters with validated arguments and timeouts. Tests remain sequential by default; concurrency should be enabled only when it is itself the experiment.
 
 ## Measurement boundaries
 
-- **Client rendering:** MineBench is the in-game workload; PresentMon is external frame-presentation telemetry. Keep the game visible and focused for valid tests.
-- **Server real-time health:** tick duration distribution, TPS, CPU, heap, GC and process memory.
+- **Process observer:** launch-to-Java-process detection, average CPU usage over the sample window, average and peak working set. Not FPS, frame time, tick duration, throughput, or GPU utilization.
+- **Client rendering:** MineBench workload + PresentMon frame-presentation telemetry (future).
+- **Server health:** tick duration distribution, TPS, CPU, heap, GC and process memory (future).
 - **Server throughput:** fixed amount of work or ticks measured by elapsed time. Do not report this as TPS.
-- **Network:** bytes and packets by direction, message-size distribution, RTT percentiles, concurrent connections, and server tick impact.
-- **System:** CPU utilization, effective clock/frequency where available, temperature/throttling flags, available memory, process working set, and background load.
+- **Network:** bytes/packets by direction, message-size distribution, RTT percentiles, client count, and server tick impact (future).
 
-A run should be flagged rather than silently accepted when telemetry is missing, the client loses focus, thermal throttling occurs, or repeated measurements disagree beyond the plan's tolerance.
+These guardrails reduce benchmark-induced contention but cannot guarantee that Minecraft, a third-party mod, drivers, or the operating system will never crash. Keep backups and use isolated test worlds and instances.

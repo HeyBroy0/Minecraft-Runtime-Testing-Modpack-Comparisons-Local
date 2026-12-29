@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using MCBench.Models;
 using Microsoft.Data.Sqlite;
 
 namespace MCBench.Services;
@@ -21,6 +24,7 @@ public sealed class ResultsStore(string databasePath)
         command.CommandText = """
             PRAGMA journal_mode = WAL;
             PRAGMA foreign_keys = ON;
+            PRAGMA busy_timeout = 5000;
 
             CREATE TABLE IF NOT EXISTS benchmark_runs (
                 run_id TEXT PRIMARY KEY NOT NULL,
@@ -58,5 +62,74 @@ public sealed class ResultsStore(string databasePath)
             );
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task SaveRunAsync(
+        BenchmarkRunReport report,
+        string jsonPath,
+        string csvPath,
+        string planSnapshotPath,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared
+        }.ToString());
+        await connection.OpenAsync(cancellationToken);
+
+        using var transaction = connection.BeginTransaction();
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT OR REPLACE INTO benchmark_runs
+                (run_id, benchmark_id, plan_name, plan_path, plan_sha256, source_commit,
+                 status, started_utc, completed_utc, environment_json, summary_json)
+                VALUES
+                ($runId, $benchmarkId, $planName, $planPath, $planSha256, NULL,
+                 $status, $startedUtc, $completedUtc, $environmentJson, $summaryJson);
+                """;
+            command.Parameters.AddWithValue("$runId", report.RunId);
+            command.Parameters.AddWithValue("$benchmarkId", report.BenchmarkId);
+            command.Parameters.AddWithValue("$planName", report.PlanName);
+            command.Parameters.AddWithValue("$planPath", report.PlanPath);
+            command.Parameters.AddWithValue("$planSha256", report.PlanSha256);
+            command.Parameters.AddWithValue("$status", report.Status);
+            command.Parameters.AddWithValue("$startedUtc", report.StartedUtc.ToString("O"));
+            command.Parameters.AddWithValue("$completedUtc", report.CompletedUtc?.ToString("O") ?? (object)DBNull.Value);
+            command.Parameters.AddWithValue("$environmentJson", JsonSerializer.Serialize(report.Environment));
+            command.Parameters.AddWithValue("$summaryJson", JsonSerializer.Serialize(new
+            {
+                observationCount = report.Observations.Count,
+                warningCount = report.Warnings.Count,
+                report.ResultsDirectory
+            }));
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        foreach (var artifact in new[] {
+                     (Kind: "result-json", Path: jsonPath),
+                     (Kind: "observations-csv", Path: csvPath),
+                     (Kind: "plan-snapshot", Path: planSnapshotPath)
+                 })
+        {
+            var bytes = await File.ReadAllBytesAsync(artifact.Path, cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO run_artifacts (run_id, kind, relative_path, sha256)
+                VALUES ($runId, $kind, $path, $sha256);
+                """;
+            command.Parameters.AddWithValue("$runId", report.RunId);
+            command.Parameters.AddWithValue("$kind", artifact.Kind);
+            command.Parameters.AddWithValue("$path",
+                Path.Combine(Path.GetFileName(report.ResultsDirectory), Path.GetFileName(artifact.Path)).Replace('\\', '/'));
+            command.Parameters.AddWithValue("$sha256", Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        transaction.Commit();
     }
 }

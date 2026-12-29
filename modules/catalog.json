@@ -4,6 +4,15 @@
   "loaderTarget": "fabric",
   "modules": [
     {
+      "id": "mcbench-process-observer",
+      "version": "1.0.0",
+      "kind": "first-party-desktop-adapter",
+      "role": "minecraft-process-startup-and-resource-observation",
+      "status": "implemented",
+      "license": "project-code",
+      "source": null
+    },
+    {
       "id": "minebench",
       "version": "0.1.1+26.3-fabric",
       "kind": "third-party-benchmark-mod",

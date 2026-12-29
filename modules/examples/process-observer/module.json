@@ -1,0 +1,12 @@
+{
+  "schema": "mcbench-module/v1",
+  "id": "community-process-observer",
+  "version": "1.0.0",
+  "name": "Community process observer profile",
+  "description": "Example data-only module profile using MCBench's built-in Minecraft process observation adapter.",
+  "minecraftVersion": "26.3",
+  "loader": "fabric",
+  "adapter": "minecraft-process-observer",
+  "license": "CC0-1.0",
+  "source": "https://github.com/HeyBroy0/Minecraft-Runtime-Testing-Modpack-Comparisons-Local"
+}
