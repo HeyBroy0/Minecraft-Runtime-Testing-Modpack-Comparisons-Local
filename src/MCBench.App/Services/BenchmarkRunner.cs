@@ -90,6 +90,7 @@ public sealed class BenchmarkRunner(
                             token);
 
                         report.Observations.Add(observation);
+                        progress?.Report($"Completed variant {ordinal}/{total}: '{variant.Name}' (startup {observation.StartupSeconds:0.0}s, sampled {observation.ActualSampleSeconds:0.0}s).");
                         if (!observation.GracefulShutdownConfirmed)
                         {
                             report.Warnings.Add(
@@ -277,12 +278,14 @@ public sealed class BenchmarkRunner(
             {
                 var latestLog = Path.Combine(instanceDirectory!, "minecraft", "logs", "latest.log");
                 var logTail = TryReadLogTail(latestLog, 30);
+                var javaDiagnostics = TryGetJavaProcessDiagnostics(instanceDirectory!);
                 var prismState = prismProcess.HasExited
                     ? $"Prism CLI process exited with code {SafeExitCode(prismProcess)}."
                     : "Prism CLI process is still running or forwarded the request to an existing Prism window.";
                 throw new TimeoutException(
                     $"{ex.Message} {prismState} Confirm the Prism account is authenticated, Java is configured in Prism, and the instance opens manually. " +
-                    (logTail.Length > 0 ? $"Latest game log tail ({latestLog}):{Environment.NewLine}{logTail}" : $"No latest.log was found at '{latestLog}'."),
+                    (logTail.Length > 0 ? $"Latest game log tail ({latestLog}):{Environment.NewLine}{logTail}" : $"No latest.log was found at '{latestLog}'.") +
+                    (javaDiagnostics.Length > 0 ? $"{Environment.NewLine}Java process diagnostics:{Environment.NewLine}{javaDiagnostics}" : ""),
                     ex);
             }
 
@@ -446,11 +449,50 @@ public sealed class BenchmarkRunner(
         {
             if (!File.Exists(path))
                 return "";
-            return string.Join(Environment.NewLine, File.ReadLines(path).TakeLast(lineCount));
+            // Minecraft keeps latest.log open while running. Allow concurrent writers so diagnostics
+            // can inspect a live log without treating the normal file lock as a benchmark failure.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            var lines = reader.ReadToEnd().Split(new[] { Environment.NewLine, "\n" },
+                StringSplitOptions.RemoveEmptyEntries);
+            return string.Join(Environment.NewLine, lines.TakeLast(lineCount));
         }
         catch (Exception ex)
         {
             return $"Could not read game log: {ex.Message}";
+        }
+    }
+
+    private static string TryGetJavaProcessDiagnostics(string targetInstanceDirectory)
+    {
+        try
+        {
+            var query = new ObjectQuery(
+                "SELECT ProcessId, Name, CommandLine FROM Win32_Process WHERE Name='java.exe' OR Name='javaw.exe'");
+            var options = new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(5) };
+            using var searcher = new ManagementObjectSearcher(
+                new ManagementScope(@"\\.\root\cimv2"), query, options);
+            using var processes = searcher.Get();
+            var lines = new List<string>();
+            foreach (ManagementObject item in processes)
+            {
+                using (item)
+                {
+                    var pid = Convert.ToString(item["ProcessId"], CultureInfo.InvariantCulture) ?? "?";
+                    var commandLine = item["CommandLine"] as string ?? "(command line unavailable)";
+                    var matchesPath = commandLine.Contains(targetInstanceDirectory, StringComparison.OrdinalIgnoreCase);
+                    var minecraftLike = IsMinecraftCommandLine(commandLine);
+                    var summary = commandLine.Length > 220 ? commandLine[..220] + "…" : commandLine;
+                    lines.Add($"PID {pid}: minecraftArgs={minecraftLike}, targetInstancePath={matchesPath}; {summary}");
+                }
+            }
+            return lines.Count == 0 ? "No java.exe/javaw.exe processes were visible to WMI." :
+                string.Join(Environment.NewLine, lines.Take(8));
+        }
+        catch (Exception ex)
+        {
+            return $"WMI diagnostic query failed: {ex.Message}";
         }
     }
 

@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -26,6 +27,10 @@ public partial class MainWindow : Window
     private BenchmarkPlan? _selectedPlan;
     private CancellationTokenSource? _runCancellation;
     private bool _closeAfterRun;
+    private readonly DispatcherTimer _benchmarkUiTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private Stopwatch? _benchmarkStopwatch;
+    private int _benchmarkTotalSteps;
+    private int _benchmarkCompletedSteps;
 
     public MainWindow()
     {
@@ -39,6 +44,7 @@ public partial class MainWindow : Window
         _benchmarkRunner = new BenchmarkRunner(_paths, _prismService, _resultsStore, _modules);
         _githubPlanService = new GitHubPlanService(_paths);
         _instanceProvisioner = new PrismInstanceProvisioner(_prismService, new ModrinthPackBuilder(_paths));
+        _benchmarkUiTimer.Tick += (_, _) => UpdateBenchmarkUi();
         Loaded += MainWindow_Loaded;
     }
 
@@ -323,6 +329,10 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _benchmarkUiTimer.Stop();
+            _benchmarkStopwatch?.Stop();
+            UpdateBenchmarkUi("Finished");
+            BenchmarkProgressPanel.Visibility = Visibility.Visible;
             _runCancellation.Dispose();
             _runCancellation = null;
             CancelBenchmarkButton.IsEnabled = false;
@@ -393,7 +403,27 @@ public partial class MainWindow : Window
 
         try
         {
-            var progress = new Progress<string>(AddActivity);
+            var progress = new Progress<string>(message =>
+            {
+                AddActivity(message);
+                if (message.StartsWith("Run ", StringComparison.Ordinal) &&
+                    message.Contains("/", StringComparison.Ordinal))
+                {
+                    var colon = message.IndexOf(':');
+                    var slash = message.IndexOf('/');
+                    if (colon > 0 && slash > 4 &&
+                        int.TryParse(message.AsSpan(4, slash - 4), out var ordinal))
+                    {
+                        _benchmarkCompletedSteps = Math.Clamp(ordinal - 1, 0, _benchmarkTotalSteps);
+                        UpdateBenchmarkUi(message[..colon]);
+                    }
+                }
+                else if (message.StartsWith("Completed variant ", StringComparison.Ordinal))
+                {
+                    _benchmarkCompletedSteps = Math.Min(_benchmarkTotalSteps, _benchmarkCompletedSteps + 1);
+                    UpdateBenchmarkUi(message);
+                }
+            });
             var instances = await _instanceProvisioner.ProvisionAsync(
                 plan, prismExecutable, progress, _runCancellation.Token);
 
@@ -434,6 +464,9 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _benchmarkUiTimer.Stop();
+            _benchmarkStopwatch?.Stop();
+            UpdateBenchmarkUi("Finished");
             _runCancellation.Dispose();
             _runCancellation = null;
             CancelBenchmarkButton.IsEnabled = false;
@@ -513,13 +546,43 @@ public partial class MainWindow : Window
         }
 
         _runCancellation = new CancellationTokenSource();
+        _benchmarkStopwatch = Stopwatch.StartNew();
+        _benchmarkTotalSteps = validation.Plan.Variants.Count * validation.Plan.ProcessObservation!.Repetitions;
+        _benchmarkCompletedSteps = 0;
+        BenchmarkProgressBar.Minimum = 0;
+        BenchmarkProgressBar.Maximum = Math.Max(1, _benchmarkTotalSteps);
+        BenchmarkProgressBar.Value = 0;
+        BenchmarkProgressBar.IsIndeterminate = false;
+        BenchmarkProgressText.Text = $"Starting 0/{_benchmarkTotalSteps}";
+        BenchmarkElapsedText.Text = "Elapsed 00:00";
+        BenchmarkProgressPanel.Visibility = Visibility.Visible;
+        _benchmarkUiTimer.Start();
         RunBenchmarkButton.IsEnabled = false;
         CancelBenchmarkButton.IsEnabled = true;
         AddActivity("Benchmark started. Variants will run sequentially; no forced process termination is used.");
 
         try
         {
-            var progress = new Progress<string>(AddActivity);
+            var progress = new Progress<string>(message =>
+            {
+                AddActivity(message);
+                if (message.StartsWith("Run ", StringComparison.Ordinal))
+                {
+                    var slash = message.IndexOf('/');
+                    var colon = message.IndexOf(':');
+                    if (slash > 4 && colon > slash &&
+                        int.TryParse(message.AsSpan(4, slash - 4), out var ordinal))
+                    {
+                        _benchmarkCompletedSteps = Math.Clamp(ordinal - 1, 0, _benchmarkTotalSteps);
+                        UpdateBenchmarkUi(message[..colon]);
+                    }
+                }
+                else if (message.StartsWith("Completed variant ", StringComparison.Ordinal))
+                {
+                    _benchmarkCompletedSteps = Math.Min(_benchmarkTotalSteps, _benchmarkCompletedSteps + 1);
+                    UpdateBenchmarkUi(message);
+                }
+            });
             var report = await _benchmarkRunner.RunAsync(
                 _selectedPlanPath,
                 validation.Plan,
@@ -551,6 +614,26 @@ public partial class MainWindow : Window
                 _closeAfterRun = false;
                 Close();
             }
+        }
+    }
+
+    private void UpdateBenchmarkUi(string? status = null)
+    {
+        if (_benchmarkStopwatch is not null)
+        {
+            var elapsed = _benchmarkStopwatch.Elapsed;
+            BenchmarkElapsedText.Text = $"Elapsed {elapsed:hh\\:mm\\:ss}";
+        }
+
+        if (_benchmarkTotalSteps > 0)
+        {
+            BenchmarkProgressBar.Maximum = _benchmarkTotalSteps;
+            BenchmarkProgressBar.Value = Math.Clamp(_benchmarkCompletedSteps, 0, _benchmarkTotalSteps);
+            BenchmarkProgressText.Text = status ?? $"Variants {_benchmarkCompletedSteps}/{_benchmarkTotalSteps}";
+        }
+        else if (status is not null)
+        {
+            BenchmarkProgressText.Text = status;
         }
     }
 
