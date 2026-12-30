@@ -54,7 +54,7 @@
                             <TextBlock Text="Prism data / profile folder" FontSize="11" Foreground="#5C6878" Margin="0,8,0,4" />
                             <TextBlock x:Name="PrismDataPathText" TextWrapping="Wrap" Foreground="#5C6878" FontSize="11" />
                             <Button Content="Choose data folder…" Click="ChoosePrismDataDirectory_Click" HorizontalAlignment="Left" Margin="0,6,0,0" />
-                            <TextBlock Text="Imports and launches use this profile. An existing Windows Prism profile is detected automatically; MCBench does not copy or delete other Prism data." TextWrapping="Wrap" FontSize="11" Foreground="#667386" Margin="0,8,0,0" />
+                            <TextBlock Text="Imports and launches use this profile. Windows uses the standard Prism data folder by default; portable Prism uses its folder beside portable.txt. The previous MCBench profile can be selected separately. MCBench does not copy or delete profile data." TextWrapping="Wrap" FontSize="11" Foreground="#667386" Margin="0,8,0,0" />
                             <TextBlock Text="Optional instance ID for manual launch" FontSize="11" Foreground="#5C6878" Margin="0,8,0,4" />
                             <TextBox x:Name="InstanceIdTextBox" />
                             <TextBlock Text="Prism owns authentication and Minecraft setup. MCBench starts the selected existing instance through Prism's command line." TextWrapping="Wrap" FontSize="11" Foreground="#667386" Margin="0,8,0,0" />

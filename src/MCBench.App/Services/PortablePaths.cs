@@ -31,17 +31,10 @@ public sealed class PortablePaths
 
         // Prefer an existing standard Windows Prism profile. The old fixed Data/PrismData
         // override created a second, empty Prism root that appeared to reset the user's launcher.
-        var legacyPortableProfile = Path.Combine(DataDirectory, "PrismData");
         var appDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var standardWindowsProfile = string.IsNullOrWhiteSpace(appDataRoot)
-            ? legacyPortableProfile
+        PrismDataDirectory = string.IsNullOrWhiteSpace(appDataRoot)
+            ? Path.Combine(DataDirectory, "PrismData")
             : Path.GetFullPath(Path.Combine(appDataRoot, "PrismLauncher"));
-
-        // Preserve a valid profile created by earlier MCBench versions rather than silently
-        // switching roots and making the user's previously imported instances appear missing.
-        PrismDataDirectory = LooksLikePrismProfile(legacyPortableProfile)
-            ? Path.GetFullPath(legacyPortableProfile)
-            : standardWindowsProfile;
     }
 
     public void SetPrismDataDirectory(string directory)

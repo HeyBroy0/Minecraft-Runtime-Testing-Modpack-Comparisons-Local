@@ -45,16 +45,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Preserve a valid profile created by earlier MCBench builds. A detected standard
-            // Windows profile remains the default, but selecting a separate Prism portable
-            // executable may still switch to the portable root beside that executable.
-            var legacyProfile = Path.GetFullPath(Path.Combine(_paths.DataDirectory, "PrismData"));
-            _prismProfileIsExplicit =
-                PortablePaths.LooksLikePrismProfile(_paths.PrismDataDirectory) &&
-                string.Equals(
-                    Path.GetFullPath(_paths.PrismDataDirectory),
-                    legacyProfile,
-                    StringComparison.OrdinalIgnoreCase);
+            // The standard Windows profile is the default. A portable executable may replace
+            // it with its adjacent root when Locate Prism detects portable.txt.
+            _prismProfileIsExplicit = false;
         }
         _paths.Initialize();
         _resultsStore = new ResultsStore(_paths.DatabasePath);
@@ -81,6 +74,18 @@ public partial class MainWindow : Window
             RefreshModuleStatus();
             AddActivity("Portable workspace initialised.");
             AddActivity("Local SQLite database ready.");
+
+            var legacyPrismProfile = Path.GetFullPath(Path.Combine(_paths.DataDirectory, "PrismData"));
+            if (!string.Equals(
+                    Path.GetFullPath(_paths.PrismDataDirectory),
+                    legacyPrismProfile,
+                    StringComparison.OrdinalIgnoreCase) &&
+                PortablePaths.LooksLikePrismProfile(legacyPrismProfile))
+            {
+                AddActivity(
+                    $"Found the earlier MCBench Prism profile at '{legacyPrismProfile}'. " +
+                    "It was not selected automatically. Use Choose data folder if you need its instances; no files were moved or deleted.");
+            }
             AddActivity("Safe Minecraft process observation is available; FPS and server workloads are not yet implemented.");
         }
         catch (Exception ex)
