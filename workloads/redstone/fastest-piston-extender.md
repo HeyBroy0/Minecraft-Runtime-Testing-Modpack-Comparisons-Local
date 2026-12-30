@@ -18,7 +18,7 @@
 
 The source archive is the user's supplied world. The user reports that the contraption operates identically in 26.3. The archive itself, however, still contains 1.19.4 version metadata and the pre-26.1 world-folder layout. That explains why the world list can continue to show an old-world warning. The archive has not yet been confirmed as saved by 26.3.
 
-**Do not edit only `DataVersion` or `Version.Id` in `level.dat`.** Minecraft 26.1 introduced a world-folder migration, so changing those fields does not perform the required conversion. See the [world-format migration note](../../docs/WORKLOAD_FIXTURE_STANDARD.md#compatibility-and-migration) and Mojang's [26.3 release notes](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-3).
+**Do not edit only `DataVersion` or `Version.Id` in `level.dat`.** Minecraft 26.1 introduced a world-folder migration, so changing those fields does not perform the required conversion. See the [fixture documentation standard](../README.md#required-runbook-sections) and Mojang's [26.3 release notes](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-3).
 
 ## Upgrade the working copy
 
