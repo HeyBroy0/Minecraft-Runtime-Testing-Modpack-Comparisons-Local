@@ -32,19 +32,19 @@ These guardrails reduce MCBench-induced resource contention but cannot guarantee
 
 ## Repository-driven workflow
 
-1. Install Prism Launcher separately. Start MCBench, select Locate launcher, and choose PrismLauncher.exe.
+1. Install Prism Launcher separately. Start MCBench, select Locate launcher, and choose PrismLauncher.exe. MCBench uses `%APPDATA%\\PrismLauncher` as the default Windows Prism data root (creating it if Prism has not been set up yet). For Prism's portable build, it detects `portable.txt` beside the executable and uses that portable root unless a data folder has already been explicitly selected. Check the displayed Prism data folder. Use **Choose data folder…** to select another existing Prism root. MCBench does not merge, copy, or delete profile contents.
 2. Create a YAML plan in your public GitHub repository following docs/REPOSITORY_INSTRUCTIONS.md. Pin Minecraft, exact Fabric Loader version, Java major, Modrinth project IDs/slugs, and exact Modrinth version IDs. A zero-mod baseline is allowed.
 3. Copy the raw GitHub URL to the YAML file using the full 40-character commit SHA. Branch and tag URLs are rejected.
 4. In MCBench choose Load from GitHub and paste the pinned raw URL. MCBench saves a local plan copy and a provenance sidecar containing source URL, commit, and SHA-256.
 5. Choose Provision Prism instances. MCBench resolves exact Modrinth versions and required pinned dependencies, creates one temporary .mrpack per variant, and invokes Prism's native importer. Prism downloads Minecraft, Fabric, and the selected mod files into isolated instances.
-6. MCBench verifies exact Minecraft/Fabric component versions, expected mod files and SHA-512 hashes. If a plan already names an instance in MCBench's managed profile, MCBench reuses it only after a full verification. Existing instances are never overwritten or deleted.
+6. MCBench verifies exact Minecraft/Fabric component versions, expected mod files and SHA-512 hashes. If a plan already names an instance in the selected Prism profile, MCBench reuses it only after a full verification. Existing instances are never overwritten or deleted.
 7. If provisioning fails or is cancelled partway through, already-created instances are preserved and a local checkpoint plan is saved when an instance ID has been assigned. Retry using that checkpoint plan.
 8. Configure Java 25 in Prism if it is not already selected.
 9. Keep all Minecraft clients closed. MCBench refuses to start if it detects an already-running Minecraft Java process.
 10. Choose Run benchmark. Each instance launches sequentially, is sampled, and receives a normal window-close request before the next one starts.
 11. Find result.json, observations.csv, and the frozen plan snapshot under Data/Results/<run-id>/. SQLite metadata is stored in Data/Database/mcbench.sqlite.
 
-MCBench uses its own Prism application root at Data/PrismData. Instances created in Prism's ordinary Windows profile are not automatically visible here. Use Prism launched from MCBench or let MCBench provision the instances. Before launching, the app checks the requested instance folder under Data/PrismData/instances. If Minecraft still does not appear, the run report includes Prism process status and the latest game-log tail.
+Prism imports and launches use the selected data root shown in the Prism Launcher panel. A valid legacy MCBench profile at `Data/PrismData` is preserved first; otherwise the standard Windows data-root path is used even on first run, so initial Prism setup takes place in the same profile normal Prism launches use. The portable profile is used when Prism's portable marker is detected, unless a valid prior profile or saved explicit selection takes precedence. MCBench checks requested instance folders under that selected root. Changing the selected root does not move or erase instances in the previous root; select that previous folder again to access its instances. If Minecraft still does not appear, the run report includes Prism process status and the latest game-log tail.
 
 ## Add data-only modules
 
@@ -60,7 +60,7 @@ Requires the .NET 10 SDK and Windows.
     dotnet build ./src/MCBench.App/MCBench.App.csproj -c Release
     ./scripts/publish-portable.ps1
 
-The publish script creates a self-contained Windows x64 build in artifacts/portable/. It does not bundle third-party launcher or Java binaries.
+The publish script creates a self-contained Windows x64 build in artifacts/portable/ and writes `SHA256SUMS.txt` for the MCBench executable. The current executable is not Authenticode-signed; Chrome or Windows reputation-based warnings may still appear for a new unsigned app. The SHA-256 file helps detect a changed or corrupted executable after extraction, but it does not establish publisher identity or replace malware scanning. The build does not bundle third-party launcher or Java binaries.
 
 ## Remaining milestones
 

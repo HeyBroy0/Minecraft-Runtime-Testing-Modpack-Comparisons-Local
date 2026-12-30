@@ -29,7 +29,7 @@ A repository plan can cause executable Minecraft mod code to be downloaded. Revi
 
 ## Prism handling
 
-Prism receives its data root explicitly via the CLI. MCBench uses a separate portable root at Data/PrismData. Launch requests use validated instance folder IDs. The app verifies that the target instance exists in this managed profile before it attempts to launch.
+Prism receives the data root selected in the MCBench Prism Launcher panel via its CLI. A valid legacy MCBench profile in Data/PrismData is reused first to preserve instances from older app builds. Otherwise, the Windows default data-root path is %APPDATA%\\PrismLauncher, even when Prism has not yet been set up; when a located Prism executable is portable (a portable.txt marker is beside it), MCBench uses the folder containing that marker unless a valid legacy profile or user-saved explicit root takes precedence. Users can select any existing Prism root in the UI. No profile data is copied, merged, or deleted. Launch requests use validated instance folder IDs, and the app verifies that the target instance exists in the selected profile before it attempts to launch.
 
 Provisioning is append-only. Existing instances are not overwritten or deleted. An existing instance ID is reused only when its game, Fabric version, and expected mod files verify exactly. Partial imports are preserved; checkpoint plans make retries possible.
 
@@ -37,7 +37,7 @@ Prism installs Minecraft, Fabric and mod files. The selected Java runtime must b
 
 ## Process handling
 
-Minecraft processes are identified with Windows Management Instrumentation command-line metadata. If WMI fails, MCBench aborts rather than starting an additional client without knowing whether another Minecraft process is active.
+Minecraft processes are identified with Windows Management Instrumentation metadata. MCBench snapshots Java PIDs before launch and first checks recognizable Minecraft or instance-specific arguments. When Prism/game arguments are not exposed by WMI, it can correlate a newly created Java process with a `latest.log` file update in the requested instance; it prefers a Java executable under the selected Prism profile. It also checks for existing Java processes launched from that profile's managed Java directory. If WMI fails, MCBench aborts rather than starting another client without checking existing processes.
 
 On completion or cancellation, the game window receives a normal close request. MCBench does not call Process.Kill, taskkill, or native process-termination APIs. If the game does not close, the runner stops before launching the next variant and asks the user to close it manually.
 

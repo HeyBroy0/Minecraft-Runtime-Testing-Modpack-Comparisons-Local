@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private BenchmarkPlan? _selectedPlan;
     private CancellationTokenSource? _runCancellation;
     private bool _closeAfterRun;
+    private bool _prismProfileIsExplicit;
     private readonly DispatcherTimer _benchmarkUiTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private Stopwatch? _benchmarkStopwatch;
     private int _benchmarkTotalSteps;
@@ -35,8 +36,27 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _paths.Initialize();
         _settings = new SettingsStore(_paths.SettingsPath);
+        var startupSettings = _settings.Load();
+        if (!string.IsNullOrWhiteSpace(startupSettings.PrismDataDirectory))
+        {
+            _paths.SetPrismDataDirectory(startupSettings.PrismDataDirectory);
+            _prismProfileIsExplicit = true;
+        }
+        else
+        {
+            // Preserve a valid profile created by earlier MCBench builds. A detected standard
+            // Windows profile remains the default, but selecting a separate Prism portable
+            // executable may still switch to the portable root beside that executable.
+            var legacyProfile = Path.GetFullPath(Path.Combine(_paths.DataDirectory, "PrismData"));
+            _prismProfileIsExplicit =
+                PortablePaths.LooksLikePrismProfile(_paths.PrismDataDirectory) &&
+                string.Equals(
+                    Path.GetFullPath(_paths.PrismDataDirectory),
+                    legacyProfile,
+                    StringComparison.OrdinalIgnoreCase);
+        }
+        _paths.Initialize();
         _resultsStore = new ResultsStore(_paths.DatabasePath);
         _modules = new ModuleRegistry(_paths);
         _planService = new PlanService(_modules);
@@ -55,6 +75,7 @@ public partial class MainWindow : Window
             await _resultsStore.InitializeAsync();
             WorkspacePathText.Text = _paths.DataDirectory;
             PrismPathTextBox.Text = _settings.Load().PrismExecutable ?? "";
+            PrismDataPathText.Text = _paths.PrismDataDirectory;
             RefreshMachineStatus();
             RefreshPrismStatus();
             RefreshModuleStatus();
@@ -479,6 +500,56 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ChoosePrismDataDirectory_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Choose the Prism Launcher data folder",
+            InitialDirectory = _paths.PrismDataDirectory,
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var selectedDirectory = dialog.FolderName;
+        var confirmation = MessageBox.Show(
+            this,
+            $"MCBench will tell Prism to use this data root for imports and launches:\n\n{selectedDirectory}\n\n" +
+            "No files will be copied, merged, or deleted. If this is a new/empty folder, Prism may show its first-run setup. " +
+            "Choose the existing Prism Launcher root if you want its accounts and instances to remain visible. Continue?",
+            "Change Prism data folder",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirmation != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            _paths.SetPrismDataDirectory(selectedDirectory);
+            Directory.CreateDirectory(_paths.PrismDataDirectory);
+            _prismProfileIsExplicit = true;
+            var settings = _settings.Load();
+            settings.PrismDataDirectory = _paths.PrismDataDirectory;
+            _settings.Save(settings);
+            PrismDataPathText.Text = _paths.PrismDataDirectory;
+
+            AddActivity($"Prism data folder set to '{_paths.PrismDataDirectory}'. Existing files were not changed.");
+            if (_selectedPlanPath is not null)
+            {
+                var validation = _planService.LoadAndValidate(_selectedPlanPath);
+                SetSelectedPlan(_selectedPlanPath, validation);
+            }
+            RefreshPrismStatus();
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Could not change Prism data folder: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Prism data folder error",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void ImportModule_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
@@ -605,6 +676,9 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _benchmarkUiTimer.Stop();
+            _benchmarkStopwatch?.Stop();
+            UpdateBenchmarkUi("Finished");
             _runCancellation.Dispose();
             _runCancellation = null;
             CancelBenchmarkButton.IsEnabled = false;
@@ -662,6 +736,21 @@ public partial class MainWindow : Window
         PrismPathTextBox.Text = dialog.FileName;
         var settings = _settings.Load();
         settings.PrismExecutable = dialog.FileName;
+
+        // Prism's portable package stores its profile beside PrismLauncher.exe.
+        // Only auto-switch when the user has not explicitly selected a data folder.
+        var launcherDirectory = Path.GetDirectoryName(dialog.FileName);
+        if (!_prismProfileIsExplicit &&
+            !string.IsNullOrWhiteSpace(launcherDirectory) &&
+            File.Exists(Path.Combine(launcherDirectory, "portable.txt")))
+        {
+            _paths.SetPrismDataDirectory(launcherDirectory);
+            settings.PrismDataDirectory = _paths.PrismDataDirectory;
+            _prismProfileIsExplicit = true;
+            PrismDataPathText.Text = _paths.PrismDataDirectory;
+            AddActivity($"Detected Prism portable mode; using its adjacent profile '{_paths.PrismDataDirectory}'.");
+        }
+
         _settings.Save(settings);
         RefreshPrismStatus();
         AddActivity("Prism Launcher path saved.");

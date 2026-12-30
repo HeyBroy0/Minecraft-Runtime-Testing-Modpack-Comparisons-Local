@@ -10,6 +10,8 @@ public sealed class PrismService(PortablePaths paths)
     private static readonly Regex InstanceIdPattern =
         new(@"^[A-Za-z0-9._-]{1,100}$", RegexOptions.Compiled);
 
+    public string PrismDataDirectory => paths.PrismDataDirectory;
+    public string JavaDirectory => paths.JavaDirectory;
     public string InstancesDirectory => Path.Combine(paths.PrismDataDirectory, "instances");
 
     public IReadOnlyList<PrismInstanceInfo> ListInstalledInstances()
@@ -95,7 +97,7 @@ public sealed class PrismService(PortablePaths paths)
         if (!TryGetInstanceDirectory(instanceId, out var instanceDirectory))
         {
             throw new DirectoryNotFoundException(
-                $"Prism instance '{instanceId}' was not found in MCBench's managed profile. " +
+                $"Prism instance '{instanceId}' was not found in the selected Prism data profile. " +
                 $"Expected an instance folder at '{Path.Combine(InstancesDirectory, instanceId)}'. " +
                 "Open Prism using MCBench's Launch Prism button, then create/import the instance in that profile, or use Provision instances from the selected repository plan.");
         }

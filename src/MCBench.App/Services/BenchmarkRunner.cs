@@ -185,8 +185,8 @@ public sealed class BenchmarkRunner(
                 throw new InvalidOperationException($"Prism instance ID '{variant.PrismInstanceId}' is assigned to more than one variant.");
             if (!prism.TryGetInstanceDirectory(variant.PrismInstanceId, out _))
                 throw new DirectoryNotFoundException(
-                    $"Prism instance '{variant.PrismInstanceId}' does not exist in MCBench's managed Prism profile at '{prism.InstancesDirectory}'. " +
-                    "Use Launch Prism from MCBench to open the managed profile, or use Provision instances to create it from the selected repository plan.");
+                    $"Prism instance '{variant.PrismInstanceId}' does not exist in the selected Prism data profile at '{prism.InstancesDirectory}'. " +
+                    "Use Launch Prism to open the selected profile, or use Provision instances to create it from the selected repository plan.");
         }
     }
 
@@ -230,7 +230,7 @@ public sealed class BenchmarkRunner(
     {
         if (!prism.TryGetInstanceDirectory(instanceId, out var instanceDirectory))
             throw new DirectoryNotFoundException(
-                $"Prism instance '{instanceId}' was not found under '{prism.InstancesDirectory}'. Use the MCBench-managed Prism profile.");
+                $"Prism instance '{instanceId}' was not found under '{prism.InstancesDirectory}'. Use the selected Prism data profile.");
         progress?.Report($"Using Prism instance folder: {instanceDirectory}");
 
         var preLaunchEnvironment = EnvironmentProbe.Read();
@@ -242,10 +242,16 @@ public sealed class BenchmarkRunner(
                 $"MCBench requires at least {MinimumAvailableMemoryBeforeLaunchGiB:0.0} GiB free before launching Minecraft.");
         }
 
-        HashSet<int> beforeLaunch;
+        HashSet<int> beforeLaunchJavaProcessIds;
+        HashSet<int> existingMinecraftProcessIds;
         try
         {
-            beforeLaunch = await Task.Run(GetMinecraftProcessIds, cancellationToken);
+            var javaProcesses = await Task.Run(GetJavaProcessSnapshot, cancellationToken);
+            beforeLaunchJavaProcessIds = javaProcesses.Select(process => process.ProcessId).ToHashSet();
+            existingMinecraftProcessIds = javaProcesses
+                .Where(process => IsKnownMinecraftProcess(process, prism.JavaDirectory))
+                .Select(process => process.ProcessId)
+                .ToHashSet();
         }
         catch (Exception ex)
         {
@@ -254,13 +260,17 @@ public sealed class BenchmarkRunner(
                 "Close Prism and Minecraft, then retry. MCBench will not launch another client when it cannot check for an existing one.", ex);
         }
 
-        if (beforeLaunch.Count > 0)
+        if (existingMinecraftProcessIds.Count > 0)
             throw new InvalidOperationException(
-                $"A Minecraft Java process is already running (PID(s): {string.Join(", ", beforeLaunch)}). Close all Minecraft clients before starting a comparison so variants never overlap.");
+                $"A Minecraft Java process is already running (PID(s): {string.Join(", ", existingMinecraftProcessIds)}). Close all Minecraft clients before starting a comparison so variants never overlap.");
+
+        var latestLogPath = Path.Combine(instanceDirectory!, "minecraft", "logs", "latest.log");
+        var logWriteBeforeLaunchUtc = GetLastWriteTimeUtcOrMin(latestLogPath);
         var launchStarted = DateTimeOffset.UtcNow;
         Process? prismProcess = null;
         Process? gameProcess = null;
         var gracefulCloseAttempted = false;
+        var launchTimedOut = false;
         try
         {
             prismProcess = prism.Launch(prismExecutablePath, instanceId);
@@ -269,22 +279,26 @@ public sealed class BenchmarkRunner(
             try
             {
                 gameProcess = await WaitForMinecraftProcessAsync(
-                    beforeLaunch,
+                    beforeLaunchJavaProcessIds,
                     instanceDirectory!,
+                    prism.JavaDirectory,
+                    launchStarted,
+                    logWriteBeforeLaunchUtc,
                     TimeSpan.FromSeconds(waitTimeoutSeconds),
+                    progress,
                     cancellationToken);
             }
             catch (TimeoutException ex)
             {
-                var latestLog = Path.Combine(instanceDirectory!, "minecraft", "logs", "latest.log");
-                var logTail = TryReadLogTail(latestLog, 30);
-                var javaDiagnostics = TryGetJavaProcessDiagnostics(instanceDirectory!);
+                launchTimedOut = true;
+                var logTail = TryReadLogTail(latestLogPath, 30);
+                var javaDiagnostics = TryGetJavaProcessDiagnostics(instanceDirectory!, prism.JavaDirectory);
                 var prismState = prismProcess.HasExited
                     ? $"Prism CLI process exited with code {SafeExitCode(prismProcess)}."
                     : "Prism CLI process is still running or forwarded the request to an existing Prism window.";
                 throw new TimeoutException(
                     $"{ex.Message} {prismState} Confirm the Prism account is authenticated, Java is configured in Prism, and the instance opens manually. " +
-                    (logTail.Length > 0 ? $"Latest game log tail ({latestLog}):{Environment.NewLine}{logTail}" : $"No latest.log was found at '{latestLog}'.") +
+                    (logTail.Length > 0 ? $"Latest game log tail ({latestLogPath}):{Environment.NewLine}{logTail}" : $"No latest.log was found at '{latestLogPath}'.") +
                     (javaDiagnostics.Length > 0 ? $"{Environment.NewLine}Java process diagnostics:{Environment.NewLine}{javaDiagnostics}" : ""),
                     ex);
             }
@@ -369,14 +383,21 @@ public sealed class BenchmarkRunner(
             // If cancellation occurs while Prism is starting, continue bounded discovery for the
             // configured launch timeout so a late-starting client can still receive a graceful
             // close request. No Process.Kill/TerminateProcess fallback is ever used.
-            if (gameProcess is null && prismProcess is not null)
+            if (gameProcess is null && prismProcess is not null && !launchTimedOut)
             {
                 try
                 {
+                    // Only cancellation may take this late-start discovery path. A real timeout
+                    // already consumed the configured wait budget; repeating it caused a hidden
+                    // second timeout and doubled the visible failure delay.
                     gameProcess = await WaitForMinecraftProcessAsync(
-                        beforeLaunch,
+                        beforeLaunchJavaProcessIds,
                         instanceDirectory!,
+                        prism.JavaDirectory,
+                        launchStarted,
+                        logWriteBeforeLaunchUtc,
                         TimeSpan.FromSeconds(waitTimeoutSeconds),
+                        progress,
                         CancellationToken.None);
                 }
                 catch
@@ -404,28 +425,71 @@ public sealed class BenchmarkRunner(
     }
 
     private static async Task<Process> WaitForMinecraftProcessAsync(
-        HashSet<int> previousProcessIds,
+        HashSet<int> previousJavaProcessIds,
         string instanceDirectory,
+        string managedJavaDirectory,
+        DateTimeOffset launchStartedUtc,
+        DateTime logWriteBeforeLaunchUtc,
         TimeSpan timeout,
+        IProgress<string>? progress,
         CancellationToken cancellationToken)
     {
         var timer = Stopwatch.StartNew();
+        var lastProgress = TimeSpan.Zero;
+        var latestLogPath = Path.Combine(instanceDirectory, "minecraft", "logs", "latest.log");
+
         while (timer.Elapsed < timeout)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var candidates = await Task.Run(() => GetMinecraftProcesses(instanceDirectory), cancellationToken);
-            foreach (var processId in candidates)
+            var javaProcesses = await Task.Run(GetJavaProcessSnapshot, cancellationToken);
+            var newJavaProcesses = javaProcesses
+                .Where(process => !previousJavaProcessIds.Contains(process.ProcessId))
+                .ToArray();
+
+            var directMatches = newJavaProcesses
+                .Where(process =>
+                    IsMinecraftCommandLine(process.CommandLine) ||
+                    IsTargetInstanceCommandLine(process.CommandLine, instanceDirectory))
+                .ToArray();
+
+            JavaProcessDetails? selected = directMatches.Length == 1 ? directMatches[0] : null;
+
+            // Recent Minecraft versions / Prism launch configurations do not always expose
+            // --gameDir or a recognizable main class in WMI's command line. When the target
+            // instance's latest.log is demonstrably rewritten after this launch request, a
+            // unique new Java process is a safe fallback. Prefer Java installed inside this
+            // selected Prism profile when several Java applications start concurrently.
+            if (selected is null && directMatches.Length == 0 &&
+                IsGameLogUpdated(latestLogPath, logWriteBeforeLaunchUtc, launchStartedUtc))
             {
-                if (previousProcessIds.Contains(processId))
-                    continue;
+                var managedCandidates = newJavaProcesses
+                    .Where(process => IsPathWithinDirectory(process.ExecutablePath, managedJavaDirectory))
+                    .ToArray();
+
+                if (managedCandidates.Length == 1)
+                    selected = managedCandidates[0];
+                else if (managedCandidates.Length == 0 && newJavaProcesses.Length == 1)
+                    selected = newJavaProcesses[0];
+            }
+
+            if (selected is not null)
+            {
                 try
                 {
-                    return Process.GetProcessById(processId);
+                    return Process.GetProcessById(selected.ProcessId);
                 }
                 catch (ArgumentException)
                 {
                     // The process ended between the WMI query and PID lookup.
                 }
+            }
+
+            if (timer.Elapsed - lastProgress >= TimeSpan.FromSeconds(5))
+            {
+                progress?.Report(
+                    $"Waiting for Minecraft Java process: {timer.Elapsed.TotalSeconds:0}s / {timeout.TotalSeconds:0}s. " +
+                    "Prism may have forwarded the launch request to its existing window.");
+                lastProgress = timer.Elapsed;
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(750), cancellationToken);
@@ -435,7 +499,97 @@ public sealed class BenchmarkRunner(
             $"Minecraft did not start within {timeout.TotalSeconds:0} seconds. Check the Prism instance, Java runtime, and game log.");
     }
 
-    private static HashSet<int> GetMinecraftProcessIds() => GetMinecraftProcesses(null);
+    private sealed record JavaProcessDetails(
+        int ProcessId,
+        string Name,
+        string CommandLine,
+        string ExecutablePath);
+
+    private static List<JavaProcessDetails> GetJavaProcessSnapshot()
+    {
+        var result = new List<JavaProcessDetails>();
+        var query = new ObjectQuery(
+            "SELECT ProcessId, Name, CommandLine, ExecutablePath FROM Win32_Process WHERE Name='java.exe' OR Name='javaw.exe'");
+        var options = new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(5) };
+        using var searcher = new ManagementObjectSearcher(
+            new ManagementScope(@"\\.\root\cimv2"), query, options);
+        using var processes = searcher.Get();
+
+        foreach (ManagementObject item in processes)
+        {
+            using (item)
+            {
+                if (!uint.TryParse(
+                    Convert.ToString(item["ProcessId"], CultureInfo.InvariantCulture),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var processId))
+                    continue;
+
+                result.Add(new JavaProcessDetails(
+                    (int)processId,
+                    item["Name"] as string ?? "",
+                    item["CommandLine"] as string ?? "",
+                    item["ExecutablePath"] as string ?? ""));
+            }
+        }
+
+        return result;
+    }
+
+    private static bool IsKnownMinecraftProcess(JavaProcessDetails process, string managedJavaDirectory) =>
+        IsMinecraftCommandLine(process.CommandLine) ||
+        IsPathWithinDirectory(process.ExecutablePath, managedJavaDirectory);
+
+    private static bool IsTargetInstanceCommandLine(string commandLine, string instanceDirectory)
+    {
+        var normalizedCommandLine = commandLine.Replace('/', (char)92);
+        var normalizedInstancePath = Path.GetFullPath(instanceDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return normalizedCommandLine.Contains(normalizedInstancePath, StringComparison.OrdinalIgnoreCase) &&
+               normalizedCommandLine.Contains("--gameDir", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsPathWithinDirectory(string candidatePath, string directory)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath) || string.IsNullOrWhiteSpace(directory))
+            return false;
+
+        try
+        {
+            var fullCandidate = Path.GetFullPath(candidatePath);
+            var fullDirectory = Path.GetFullPath(directory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
+                Path.DirectorySeparatorChar;
+            return fullCandidate.StartsWith(fullDirectory, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static DateTime GetLastWriteTimeUtcOrMin(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        }
+        catch
+        {
+            return DateTime.MinValue;
+        }
+    }
+
+    private static bool IsGameLogUpdated(
+        string latestLogPath,
+        DateTime logWriteBeforeLaunchUtc,
+        DateTimeOffset launchStartedUtc)
+    {
+        var lastWriteUtc = GetLastWriteTimeUtcOrMin(latestLogPath);
+        return lastWriteUtc > logWriteBeforeLaunchUtc &&
+               lastWriteUtc >= launchStartedUtc.UtcDateTime.AddSeconds(-3);
+    }
 
     private static string SafeExitCode(Process process)
     {
@@ -464,31 +618,27 @@ public sealed class BenchmarkRunner(
         }
     }
 
-    private static string TryGetJavaProcessDiagnostics(string targetInstanceDirectory)
+    private static string TryGetJavaProcessDiagnostics(
+        string targetInstanceDirectory,
+        string managedJavaDirectory)
     {
         try
         {
-            var query = new ObjectQuery(
-                "SELECT ProcessId, Name, CommandLine FROM Win32_Process WHERE Name='java.exe' OR Name='javaw.exe'");
-            var options = new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(5) };
-            using var searcher = new ManagementObjectSearcher(
-                new ManagementScope(@"\\.\root\cimv2"), query, options);
-            using var processes = searcher.Get();
-            var lines = new List<string>();
-            foreach (ManagementObject item in processes)
+            var lines = GetJavaProcessSnapshot().Select(process =>
             {
-                using (item)
-                {
-                    var pid = Convert.ToString(item["ProcessId"], CultureInfo.InvariantCulture) ?? "?";
-                    var commandLine = item["CommandLine"] as string ?? "(command line unavailable)";
-                    var matchesPath = commandLine.Contains(targetInstanceDirectory, StringComparison.OrdinalIgnoreCase);
-                    var minecraftLike = IsMinecraftCommandLine(commandLine);
-                    var summary = commandLine.Length > 220 ? commandLine[..220] + "…" : commandLine;
-                    lines.Add($"PID {pid}: minecraftArgs={minecraftLike}, targetInstancePath={matchesPath}; {summary}");
-                }
-            }
-            return lines.Count == 0 ? "No java.exe/javaw.exe processes were visible to WMI." :
-                string.Join(Environment.NewLine, lines.Take(8));
+                var summary = process.CommandLine.Length > 900
+                    ? process.CommandLine[..900] + "…"
+                    : process.CommandLine;
+                return $"PID {process.ProcessId} ({process.Name}): " +
+                       $"minecraftArgs={IsMinecraftCommandLine(process.CommandLine)}, " +
+                       $"targetInstanceArgs={IsTargetInstanceCommandLine(process.CommandLine, targetInstanceDirectory)}, " +
+                       $"managedJava={IsPathWithinDirectory(process.ExecutablePath, managedJavaDirectory)}; " +
+                       $"exe={process.ExecutablePath}; cmd={summary}";
+            }).Take(8).ToArray();
+
+            return lines.Length == 0
+                ? "No java.exe/javaw.exe processes were visible to WMI."
+                : string.Join(Environment.NewLine, lines);
         }
         catch (Exception ex)
         {
@@ -496,58 +646,24 @@ public sealed class BenchmarkRunner(
         }
     }
 
-    private static HashSet<int> GetMinecraftProcesses(string? targetInstanceDirectory)
-    {
-        var result = new HashSet<int>();
-        var query = new ObjectQuery(
-            "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='java.exe' OR Name='javaw.exe'");
-        var options = new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(5) };
-        using var searcher = new ManagementObjectSearcher(
-            new ManagementScope(@"\\.\root\cimv2"), query, options);
-        using var processes = searcher.Get();
-
-        foreach (ManagementObject item in processes)
-        {
-            using (item)
-            {
-                var commandLine = item["CommandLine"] as string ?? "";
-                if (targetInstanceDirectory is null)
-                {
-                    if (!IsMinecraftCommandLine(commandLine))
-                        continue;
-                }
-                else
-                {
-                    var normalizedCommandLine = commandLine.Replace('/', (char)92);
-                    var normalizedInstancePath = targetInstanceDirectory.Replace('/', (char)92);
-                    if (!normalizedCommandLine.Contains(normalizedInstancePath, StringComparison.OrdinalIgnoreCase) ||
-                        !normalizedCommandLine.Contains("--gameDir", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                }
-
-                if (uint.TryParse(
-                        Convert.ToString(item["ProcessId"], CultureInfo.InvariantCulture),
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out var processId))
-                    result.Add((int)processId);
-            }
-        }
-
-        return result;
-    }
+    private static HashSet<int> GetMinecraftProcessIds(string managedJavaDirectory) =>
+        GetJavaProcessSnapshot()
+            .Where(process => IsKnownMinecraftProcess(process, managedJavaDirectory))
+            .Select(process => process.ProcessId)
+            .ToHashSet();
 
     private static bool IsMinecraftCommandLine(string commandLine)
     {
-        var hasMinecraftMain =
+        // Do not require --gameDir: Prism and newer game versions may pass the game directory
+        // through their working directory or a launcher-specific argument arrangement.
+        return
             commandLine.Contains("net.minecraft.client.main.Main", StringComparison.OrdinalIgnoreCase) ||
             commandLine.Contains("net.fabricmc.loader.impl.launch.knot.KnotClient", StringComparison.OrdinalIgnoreCase) ||
             commandLine.Contains("KnotClient", StringComparison.OrdinalIgnoreCase) ||
             commandLine.Contains("org.quiltmc.loader.impl.launch.knot.KnotClient", StringComparison.OrdinalIgnoreCase) ||
             commandLine.Contains("org.multimc.EntryPoint", StringComparison.OrdinalIgnoreCase) ||
-            commandLine.Contains("net.minecraftforge.bootstrap.BootstrapLauncher", StringComparison.OrdinalIgnoreCase);
-        return hasMinecraftMain &&
-               commandLine.Contains("--gameDir", StringComparison.OrdinalIgnoreCase);
+            commandLine.Contains("net.minecraftforge.bootstrap.BootstrapLauncher", StringComparison.OrdinalIgnoreCase) ||
+            commandLine.Contains("cpw.mods.bootstraplauncher.BootstrapLauncher", StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class BenchmarkSafetyStopException : Exception

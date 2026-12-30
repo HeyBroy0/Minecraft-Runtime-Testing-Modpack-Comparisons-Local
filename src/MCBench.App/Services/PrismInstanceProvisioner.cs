@@ -78,7 +78,7 @@ public sealed class PrismInstanceProvisioner(
             }
 
             progress?.Report(
-                $"Importing '{variant.Name}' into the MCBench Prism profile ({pack.ModFileCount} mod files, {pack.TotalBytes / 1024d / 1024d:0.0} MiB). " +
+                $"Importing '{variant.Name}' into the selected Prism data profile ({pack.ModFileCount} mod files, {pack.TotalBytes / 1024d / 1024d:0.0} MiB). " +
                 $"Available disk space: {availableFreeBytes / 1024d / 1024d / 1024d:0.0} GiB.");
 
             using (var importProcess = prism.ImportModpack(prismExecutablePath, pack.ArchivePath))
@@ -90,7 +90,7 @@ public sealed class PrismInstanceProvisioner(
                 await Task.Delay(TimeSpan.FromSeconds(2), CancellationToken.None);
                 if (importProcess.HasExited && SafeExitCode(importProcess) != 0)
                     throw new InvalidOperationException(
-                        $"Prism's import command exited with code {SafeExitCode(importProcess)}. Make sure Prism is installed and the MCBench-managed profile can be opened.");
+                        $"Prism's import command exited with code {SafeExitCode(importProcess)}. Make sure Prism is installed and the selected Prism data profile can be opened.");
             }
 
             // Prism import is a separate GUI process and is not force-terminated on cancellation.
@@ -131,7 +131,7 @@ public sealed class PrismInstanceProvisioner(
 
         throw new TimeoutException(
             $"Prism did not create a new instance in '{prism.InstancesDirectory}' within 8 minutes. " +
-            "Make sure Prism uses MCBench's Data/PrismData profile, complete any visible import prompt, and check Prism's launcher log. " +
+            "Make sure Prism is using the selected data profile, complete any visible import prompt, and check Prism's launcher log. " +
             "The generated .mrpack is preserved in Data/Cache/GeneratedPacks.");
     }
 
