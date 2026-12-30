@@ -1,4 +1,4 @@
-# Project checkpoint — 2026-12-29
+# Project checkpoint — 2026-12-30
 
 ## Snapshot
 
@@ -6,7 +6,7 @@
 
 **Target:** Windows 11 x64, Minecraft 26.3, Fabric Loader, Java 25, Prism Launcher.
 
-**Current implementation:** repository-pinned YAML plan loading, automatic Modrinth-to-Prism instance provisioning, SHA-512 mod verification, a bounded process-observation runner, a data-only module importer, JSON/CSV outputs, SQLite persistence, and Windows portable packaging.
+**Current implementation:** repository-pinned YAML plan loading, automatic Modrinth-to-Prism instance provisioning, SHA-512 mod verification, a bounded process-observation runner, a data-only module importer, JSON/CSV outputs, SQLite persistence, and Windows portable packaging. A first workload-fixture documentation catalog now specifies reproducible world controls, reset behavior, camera contracts, and measurement scope.
 
 ## Implemented
 
@@ -24,12 +24,22 @@
 - The process observer refuses to start while another Minecraft Java client is running, detects the target instance's Java process through WMI, samples CPU and working-set memory, and asks the game window to close normally.
 - JSON/CSV outputs, a frozen plan snapshot, SQLite run metadata, and SHA-256 artifact hashes.
 - Module ZIP import restricted to small root-level text manifests/docs. No executable plug-ins are loaded.
+- Workload fixture documentation standard at `workloads/README.md`, including input/action, reset, camera, migration, and measurement requirements.
+- Fastest piston extender runbook and descriptive YAML fixture manifest with exact lever/block positions and tick timings.
 
 ## What is measured today
 
 The process observer measures Prism-launch-to-Minecraft-Java-process detection and early-start CPU/working-set memory. It does not measure title-screen readiness, FPS, frame-time percentiles, 1% lows, GPU usage, tick rate, server throughput, network performance, or steady-state gameplay.
 
-MineBench client workload and PresentMon integration remain future work.
+MineBench client workload coordination, PresentMon capture, camera control, lever interaction, fixture reset automation, and structured in-game result import remain future work. The piston fixture YAML is descriptive only and is not an executable MCBench plan.
+
+## World fixture migration note
+
+The supplied `Fastest piston extender.zip` source archive has SHA-256 `50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da`. Its `level.dat` identifies the world as Minecraft 1.19.4 / data version 3337. Minecraft 26.3 uses data version 5023 and the post-26.1 world-folder layout. The original archive must remain immutable; create a working copy, open and save it in Minecraft 26.3, then record the new archive hash and verify the old-world warning is gone. Do not suppress the warning by changing only the version tags.
+
+The fixture runbook records the lever at `(24, -32, 118)), the diamond block path from `(24, -30, 16)` to `(24, -30, 116)`, one-tick extension, 6–8 tick hold (8-tick default for repeatability), and 300-tick retraction. The exact stationary camera pose remains to be recorded. The user reports an approximately half-second freeze during extension; this is a measurement target to quantify, not a guaranteed result.
+
+The archive migration and post-upgrade control checks have **not** been executed in this development environment. Keep the fixture status at `needs-world-migration` until a 26.3-saved copy passes the runbook validation.
 
 ## Repository plan workflow
 
@@ -55,13 +65,14 @@ These measures reduce MCBench-induced resource contention but cannot guarantee t
 ## Remaining work
 
 1. Java runtime provisioning and automatic verification of selected Java major.
-2. MineBench client workload coordination and structured result import.
-3. PresentMon capture/parsing for FPS and frame-time distributions, GPU/focus telemetry.
-4. Warm-up/interleaved repetitions, quality checks, statistics, comparison UI and report export.
-5. CurseForge support using a separate trusted pinned resolver.
-6. Server health/throughput and network workload adapters.
-7. Automated tests for plan resolution, pack writing, Prism import, cancellation and recovery.
+2. MineBench client workload coordination and structured result import, including a fixture-triggered piston case.
+3. PresentMon capture/parsing for FPS and frame-time distributions, GPU/focus telemetry, plus camera state and camera-path orchestration.
+4. Workload input adapter for allow-listed in-game interactions, state verification, exact-tick waits, per-observation world cloning/reset, and completion validation.
+5. Warm-up/interleaved repetitions, quality checks, statistics, comparison UI and report export.
+6. CurseForge support using a separate trusted pinned resolver.
+7. Server health/throughput and network workload adapters.
+8. Automated tests for plan resolution, pack writing, Prism import, cancellation, recovery, fixture input/reset contracts, and camera reproducibility.
 
 ## Build and verification
 
-The earlier process-observation commit passed Windows Actions restore, build and portable publish. The latest repository provisioning changes are being validated by the next Windows Actions run. Actual Prism CLI import, Minecraft startup, WMI detection and graceful-close behavior still require interactive Windows smoke testing.
+The earlier process-observation commit passed Windows Actions restore, build and portable publish. The latest repository provisioning changes are being validated by Windows Actions. Actual Prism CLI import, Minecraft startup, WMI detection and graceful-close behavior still require interactive Windows smoke testing.
