@@ -46,6 +46,14 @@ These guardrails reduce MCBench-induced resource contention but cannot guarantee
 
 Prism imports and launches use the selected data root shown in the Prism Launcher panel. The standard Windows data-root path is used on first run so initial Prism setup takes place in the same profile normal Prism launches use. If the selected Prism executable is portable (a `portable.txt` marker is beside it), MCBench uses the folder containing that marker unless you explicitly selected a different root. An older MCBench profile at `Data/PrismData` is left untouched and reported in the activity log; use **Choose data folder…** to select it when you need those earlier instances. MCBench checks requested instance folders under the selected root. Changing the selected root does not move or erase instances in the previous root. If Minecraft still does not appear, the run report includes Prism process status and the latest game-log tail.
 
+## Workload fixture documentation
+
+Worlds that require operator inputs, machine activation, reset steps, or camera setup must have a dedicated runbook and descriptive YAML manifest under [workloads/](workloads/README.md). The documentation standard requires exact controls/coordinates, preconditions, expected transitions, tick timing, reset validation, camera pose/path, and the measurement domains that the fixture is intended to exercise.
+
+The [Fastest piston extender fixture](workloads/redstone/fastest-piston-extender.md) records the supplied lever at (24, -32, 118), the diamond block travel from (24, -30, 16) to (24, -30, 116), one-tick extension, 6–8 tick hold, and 300-tick retraction. It also records the source archive hash and the old save metadata. The source archive has **not** been rewritten or falsely relabeled; a real 26.3 save migration and a separate upgraded-world hash are still required.
+
+These fixture files are specifications only. The current MCBench runner does not yet automate lever interactions, camera motion, MineBench workload lifecycle, or structured in-game result import. See the fixture runbook for the required validation and the distinction between specified behavior and implemented automation.
+
 ## Add data-only modules
 
 The importer accepts ZIP files containing only root-level module.json, optional README.md, and optional LICENSE text files. An example manifest is at modules/examples/process-observer/module.json. A module can select only an adapter already built into MCBench; importing metadata cannot add executable code.
