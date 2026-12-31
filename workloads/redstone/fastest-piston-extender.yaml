@@ -2,23 +2,36 @@ schema_version: 1
 fixture_id: redstone.fastest-piston-extender
 title: Fastest piston extender
 category: redstone
-status: needs-world-migration
+status: needs-validation
 specification_only: true
 minecraft:
   edition: java
   target_version: "26.3"
   target_data_version: 5023
-  source_version: "1.19.4"
-  source_data_version: 3337
+  active_fixture_saved_version: "26.3"
   loader: fabric
-source:
-  archive_name: Fastest piston extender.zip
-  archive_size_bytes: 4170936
-  archive_sha256: 50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da
-  immutable: true
-  upgraded_archive_sha256: null
-  migration: required
-  migration_method: open-and-save-a-copy-in-target-minecraft
+provenance:
+  original_archive:
+    archive_name: Fastest piston extender.zip
+    archive_size_bytes: 4170936
+    archive_sha256: 50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da
+    minecraft_version: "1.19.4"
+    data_version: 3337
+    role: immutable-original
+  active_fixture_archive:
+    archive_name: Fastest piston extender(1).zip
+    archive_size_bytes: 4272951
+    archive_sha256: 7b5a55339aa69f4a3c1d4bb69ab1d79c80447de87589515db117d76fcbe77c4a
+    minecraft_version: "26.3"
+    data_version: 5023
+    role: target-version-fixture
+    migration: confirmed-by-level-dat-and-world-layout
+  behavior_validation:
+    report: user-confirmed-same-behavior-and-timings-in-26.3
+    independently_retested_by_mcbench_team: false
+    exact_control_cycle: user-reports-verified
+    camera_pose_recorded: false
+    repeatable_fresh-copy_reset: pending-documentation-and-run-verification
 control:
   type: lever
   position:
@@ -104,6 +117,8 @@ automation:
   camera_automation: not_implemented
   event_correlation: not_implemented
 notes:
-  - User reports that the mechanism works identically in Minecraft 26.3; this has not been independently revalidated against an upgraded archive.
-  - User reports an approximately half-second PC freeze during extension; treat this as a measurement hypothesis, not an expected result.
+  - The original pre-26.1 archive is retained unchanged as provenance; use the active 26.3 archive for all new runs.
+  - The active archive level.dat reports Minecraft 26.3 / data version 5023, and the new world-folder layout is present.
+  - User reports that the contraption behaves identically in 26.3 with unchanged positions and timings.
+  - User reports an approximately half-second PC freeze during extension; quantify this rather than assuming it is invariant.
   - Current MCBench runner does not yet execute this fixture.
