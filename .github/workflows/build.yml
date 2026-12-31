@@ -24,6 +24,8 @@ jobs:
         run: dotnet restore src/MCBench.App/MCBench.App.csproj
       - name: Build
         run: dotnet build src/MCBench.App/MCBench.App.csproj -c Release --no-restore
+      - name: Run core application tests
+        run: dotnet test tests/MCBench.Tests/MCBench.Tests.csproj -c Release
       - name: Publish portable x64
         shell: pwsh
         run: ./scripts/publish-portable.ps1
