@@ -6,7 +6,7 @@
 
 **Target:** Windows 11 x64, Minecraft 26.3, Fabric Loader, Java 25, Prism Launcher.
 
-**Current implementation:** repository-pinned YAML plan loading, automatic Modrinth-to-Prism instance provisioning, SHA-512 mod verification, a bounded process-observation runner, a data-only module importer, JSON/CSV outputs, SQLite persistence, and Windows portable packaging. A first workload-fixture documentation catalog now specifies reproducible world controls, reset behavior, camera contracts, and measurement scope.
+**Current implementation:** repository-pinned YAML plan loading, automatic Modrinth-to-Prism instance provisioning, SHA-512 mod verification, a bounded process-observation runner, a legacy metadata-profile importer, JSON/CSV outputs, SQLite persistence, and Windows portable packaging. Workload-fixture and integration-model documentation now distinguish fixtures, workload definitions, measurement providers, and execution adapters/harnesses.
 
 ## Implemented
 
@@ -23,7 +23,7 @@
 - Partial provisioning records assigned instance IDs in a local checkpoint plan for retry.
 - The process observer refuses to start while another Minecraft Java client is running, detects the target instance's Java process through WMI, samples CPU and working-set memory, and asks the game window to close normally.
 - JSON/CSV outputs, a frozen plan snapshot, SQLite run metadata, and SHA-256 artifact hashes.
-- Module ZIP import restricted to small root-level text manifests/docs. No executable plug-ins are loaded.
+- Legacy module ZIP import restricted to small root-level metadata/profile docs. It cannot install tools or add adapters; no executable plug-ins are loaded.
 - Workload fixture documentation standard at `workloads/README.md`, including input/action, reset, camera, migration, and measurement requirements.
 - Fastest piston extender runbook and descriptive YAML fixture manifest with exact lever/block positions and tick timings.
 
@@ -33,13 +33,31 @@ The process observer measures Prism-launch-to-Minecraft-Java-process detection a
 
 MineBench client workload coordination, PresentMon capture, camera control, lever interaction, fixture reset automation, and structured in-game result import remain future work. The piston fixture YAML is descriptive only and is not an executable MCBench plan.
 
-## World fixture migration note
+## World fixture version and provenance
 
-The supplied `Fastest piston extender.zip` source archive has SHA-256 `50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da`. Its `level.dat` identifies the world as Minecraft 1.19.4 / data version 3337. Minecraft 26.3 uses data version 5023 and the post-26.1 world-folder layout. The original archive must remain immutable; create a working copy, open and save it in Minecraft 26.3, then record the new archive hash and verify the old-world warning is gone. Do not suppress the warning by changing only the version tags.
+Two archives are retained for the Fastest piston extender:
 
-The fixture runbook records the lever at `(24, -32, 118)), the diamond block path from `(24, -30, 16)` to `(24, -30, 116)`, one-tick extension, 6–8 tick hold (8-tick default for repeatability), and 300-tick retraction. The exact stationary camera pose remains to be recorded. The user reports an approximately half-second freeze during extension; this is a measurement target to quantify, not a guaranteed result.
+- Original source: `Fastest piston extender.zip`, SHA-256 `50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da`, `level.dat` Minecraft 1.19.4 / data version 3337.
+- Active fixture: `Fastest piston extender(1).zip`, size 4,272,951 bytes, SHA-256 `7b5a55339aa69f4a3c1d4bb69ab1d79c80447de87589515db117d76fcbe77c4a`, `level.dat` Minecraft 26.3 / data version 5023.
 
-The archive migration and post-upgrade control checks have **not** been executed in this development environment. Keep the fixture status at `needs-world-migration` until a 26.3-saved copy passes the runbook validation.
+The active archive's metadata and newer world-folder layout were inspected directly. It is now the pinned fixture for new runs; the original archive remains immutable provenance and must not be used for 26.3 campaigns.
+
+The fixture runbook records the lever at `(24, -32, 118)`, the diamond block path from `(24, -30, 16)` to `(24, -30, 116)`, one-tick extension, 6–8 tick hold (8-tick default for repeatability), and 300-tick retraction. The user confirms that positions and timings behave the same in 26.3. The exact stationary camera pose, formal fresh-copy reset procedure, and benchmark automation remain outstanding. The reported approximately half-second freeze is a measurement target, not a guaranteed result.
+
+Fixture status is `needs-validation`, not `needs-world-migration`: save-version migration is confirmed from the uploaded archive, while camera/reset/formal-run validation still needs recording. The desktop app does not yet execute fixture inputs or camera control.
+
+## Integration and extension model
+
+The old module ZIP importer is a metadata-profile importer only: it can select a built-in adapter, currently just the process observer. It cannot import a tool, harness, measurement collector, command, Fabric mod JAR, or executable. The app UI now labels it as a metadata profile to avoid implying that it extends runtime capabilities.
+
+The new architecture is documented in `docs/INTEGRATION_MODEL.md`:
+- fixtures: immutable world data, hashes, and operator/runbook instructions;
+- workload definitions: declarative, typed actions, timing, pre/postconditions, resets, and camera contracts;
+- measurement providers: PresentMon, MineBench result collection, Spark, JFR, hardware sensors, and process metrics;
+- execution adapters/harnesses: reviewed implementations that execute workloads and collect structured results;
+- campaign plans: composition of those parts.
+
+The separate dedicated-server repository remains the server harness and analysis owner. A future desktop integration should use a validated request/result contract and retain that repository's server lifecycle rather than importing its code as an arbitrary module ZIP. Its documented counter gaps and the non-implemented real-client network driver remain in force.
 
 ## Repository plan workflow
 
