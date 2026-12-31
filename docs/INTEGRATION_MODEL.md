@@ -139,7 +139,7 @@ The WPF application now accepts a unified Experiment Bundle ZIP or its individua
 
 Bundle import delegates to the existing Adapter Package Registry, Procedure Registry, and Import Plan Service. It validates the three component identities/versions, verifies adapter and fixture hashes, validates that the plan references the contained Procedure, installs each component under its own versioned workspace location, stores the imported plan, and selects that plan in the UI. The application also supports separate Adapter Package import, Procedure import, and Import Plan selection/validation.
 
-Adapter Package installation does not load arbitrary JARs into MCBench. The application recognizes one reviewed host integration ID, mcbench.prism-fabric-client-control, and registers its compiled host implementation only when the v0.2.0 companion JAR is present and its declared SHA-256 verifies. The companion is installed as a Fabric client mod in an MCBench-managed Prism instance; the app talks to it through a run-scoped authenticated loopback API.
+Adapter Package installation does not load arbitrary JARs into MCBench. The application recognizes two reviewed host integration IDs. `mcbench.prism-fabric-client-control` registers the single Prism/Fabric runtime lifecycle owner when the v0.2.0 bridge JAR verifies. `mcbench.fabric-game-tick-wait` registers a supplemental action adapter when its separate v0.1.0 tick-companion JAR verifies. Both companions are installed as Fabric client mods in the same MCBench-managed Prism instance; the app talks to them through run-scoped authenticated loopback endpoints.
 
 ## Current implementation truth
 
@@ -153,6 +153,8 @@ As of this checkpoint:
 - Dedicated-server workloads and paired analysis: implemented in the separate repository, with the stated counter/measurement caveats.
 - Host adapter contracts, registry, integration preflight, sequential Procedure coordinator, and artifact verification: implemented.
 - First-party Prism/Fabric client runtime and Minecraft 26.3 Control Bridge: implemented and registered for the v0.2 piston control action set.
+- Supplemental `IRuntimeActionAdapter` registry/routing: implemented. The Fabric Game Tick Wait adapter contributes only `wait-game-ticks` without taking another runtime target.
+- Retryable `assert-block` with a bounded timeout: implemented to handle transient target-block/chunk readiness observations.
 - MineBench, PresentMon, Fabric dedicated-server, Horizon, Calcite, Spark/JFR, and network measurement adapters/providers: not implemented or registered.
 
 
@@ -169,6 +171,9 @@ The architecture decision is to make MCBench the stable orchestration host while
 
 The local app now contains typed interfaces for runtime adapters/sessions, workload engines, and measurement-provider sessions; an adapter registry with one-owner routing; and a sequential Procedure execution coordinator. Providers are declared at workload scope and run concurrently around the `run-*` workload-engine action span. The coordinator preflights all selected candidates and action routes, applies the Import Plan time budget, resets the runtime between executions when requested, routes actions by type, verifies adapter artifacts remain in the execution directory, hashes artifacts, records warm-up/measured status, and writes `result.json` plus `metrics.csv`. Graceful stop confirmation is required before the next candidate starts.
 
-The runtime registry is no longer universally empty: the built-in Prism/Fabric Control Bridge adapter is registered when its matching verified Adapter Package is installed. Workload-engine and measurement-provider registries remain empty in this build. The piston Procedure uses runtime actions rather than a separate run-* workload engine and has no measurement providers, so it can execute as a control smoke test once its candidate instance is provisioned. Other plans remain non-runnable until their own runtime, workload-engine, and measurement routes are registered.
+The runtime registry has one lifecycle owner for `prism-fabric-client`; the supplemental action-adapter registry lets additional packages contribute typed operations to that runtime. The Fabric Game Tick Wait adapter is registered only after the base Prism/Fabric runtime exists and its own verified package is imported. The coordinator records the action handler ID/version, allowing a Procedure result to prove that core actions used the base adapter while `wait-game-ticks` used the extension. Workload-engine and measurement-provider registries remain empty for this client test. Other plans remain non-runnable until their own runtime, action, workload-engine, and measurement routes are registered.
 
 See [ADAPTER_DEVELOPMENT.md](ADAPTER_DEVELOPMENT.md) for the development contract, first-party Fabric Control Bridge design, and the later-phase external Adapter Package isolation model.
+
+
+See [Modular Action Adapters](MODULAR_ACTION_ADAPTERS.md) for the game-tick extension contract and the separate Procedure/Import Plan example.

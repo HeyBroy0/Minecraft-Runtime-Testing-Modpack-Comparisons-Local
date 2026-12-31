@@ -33,10 +33,10 @@ This is deliberate: an AI-authored package can combine capabilities already supp
 |---|---|
 | `wait-client-ready` | Bounded `timeoutSeconds` |
 | `clone-world-fixture`, `verify-world-fixture`, `restore-world-fixture` | Declared `fixtureId` |
-| `assert-block` | Exact x/y/z and namespaced `expectedBlock`; optional state |
+| `assert-block` | Exact x/y/z and namespaced `expectedBlock`; optional state and bounded retry `timeoutSeconds` |
 | `interact-block` | Exact x/y/z, expected block/state, resulting state |
 | `assert-entity-count` | Namespaced `entityType` and bounded `expectedCount` |
-| `wait-game-ticks` | Bounded `ticks` |
+| `wait-game-ticks` | Bounded `ticks`; handled by the separately registered Fabric Game Tick Wait action adapter on `prism-fabric-client` |
 | `set-camera-preset` | Named `cameraPreset` |
 | `run-minebench-suite`, `run-minebench-custom-suite` | Named `suiteId` |
 | `run-fabric-server-workload` | Named `scenarioId`; optional bounded duration |
@@ -44,7 +44,7 @@ This is deliberate: an AI-authored package can combine capabilities already supp
 | `run-calcite-server-benchmark` | Named `scenarioId` |
 | `orchestrate-network-clients` | Bounded client count and duration |
 
-All action handlers are currently marked planned unless their capability catalog entry explicitly says implemented. Importing an action definition does not imply its handler exists.
+Action availability is determined by the capability catalog and the action/runtime registry. The first-party Prism/Fabric Control Bridge implements client lifecycle, world opening, elapsed wait, fixture verification, block assertions, safe positioning, and normal block interaction. The separately versioned Fabric Game Tick Wait adapter contributes only `wait-game-ticks` on the same Prism/Fabric runtime. Importing a Procedure does not install either adapter; required packages must be installed and registered before preflight marks a plan runnable.
 
 ## Workload measurement providers
 
@@ -78,3 +78,12 @@ The capability catalog is code-owned in `ProcedureCapabilityCatalog.cs`. Package
 8. Build an Import Plan that references the exact Procedure ID/version and selected workloads.
 
 Changing implementation behavior requires a reviewed MCBench adapter/capability release. Changing only the workload sequence, parameters supported by the action contract, or fixture data requires a new Procedure package version.
+
+
+## Retryable block assertions
+
+`assert-block` may specify `timeoutSeconds` (1–1800). When supplied, the Prism/Fabric runtime polls the target block until the expected block identity and optional block properties become visible, or the deadline expires. This is intended for chunk/block readiness races where the world has opened but the client temporarily reports `minecraft:void_air` or an unloaded chunk. A persistent mismatch still fails at the bounded timeout; it is not converted into a successful observation.
+
+## Completed game-tick waits
+
+`wait-game-ticks` is routed to the separately registered `fabric-game-tick-wait` action adapter. It reads a completed integrated-server tick counter from the companion mod and completes once at least the requested number of server ticks have advanced. It does not convert ticks to seconds using a fixed TPS assumption. The action returns requested, starting, target, ending, and observed-delta counters so a Procedure result can reveal any overshoot between samples.

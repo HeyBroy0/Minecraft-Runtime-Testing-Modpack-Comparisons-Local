@@ -210,3 +210,23 @@ Generated bundle: Fastest-Piston-Extender-Control-Smoke-Test-0.2.0.mcbundle.zip 
 CI verification: commit 8d2c8c7a54dc0899c071a78bf028f5633f7f9f78 passed the Windows workflow's Fabric 26.3 Gradle build, .NET 10 WPF build, application tests, portable x64 publishing, and uploads of both the app and Fabric Control Bridge artifact.
 
 Scope limit: this is an executable control smoke test, not a piston performance benchmark. It validates client lifecycle and control actions but does not collect piston throughput, tick duration, FPS, frame-time, CPU/GPU, or network performance. CI compiled and tested the software components; the full interactive Minecraft run still requires validation on the target Windows/Prism installation.
+
+
+## 2026-12-31 follow-up — modular game-tick action adapter and piston retraction Procedure
+
+The first supplemental action adapter now extends the existing Prism/Fabric runtime without registering a second owner for `prism-fabric-client`.
+
+- Added `IRuntimeActionAdapter` and `IRuntimeExtensionSession`. The registry permits a supplemental adapter to claim an action/runtime pair only after the lifecycle adapter for that runtime is registered. Duplicate action claims are rejected.
+- The Procedure coordinator routes `run-*` workload actions to workload engines, supplemental action IDs to their action adapter, and remaining typed actions to the runtime session. Each action result records the actual handler ID and version.
+- Added `FabricGameTickWaitActionAdapter` v0.1.0 for the single action `wait-game-ticks`. It reads a monotonic integrated-server tick counter through the existing runtime session's restricted extension channel and reports requested/start/target/end/observed-delta metrics. The completion semantics are “at least N completed server ticks”; the observed delta records any overshoot between polls.
+- Added the separate Fabric companion project `integrations/fabric-game-tick-adapter`, mod ID `mcbench_game_tick_adapter` v0.1.0. It listens to Fabric's integrated-server END_SERVER_TICK event, exposes only GET `/v1/ticks` on loopback, uses the same run-scoped token/session ID, and remains inert without its own configuration file.
+- The parent Prism/Fabric runtime stages a separate game-tick config file and implements `IRuntimeExtensionSession` with a strict allowlist for the extension ID `game-ticks`, GET method, and `/v1/ticks` path. It validates the extension's state file, adapter identity/version, and Minecraft process ID.
+- Prism provisioning resolves both reviewed adapter packages. It installs/verifies the core Control Bridge JAR and the optional tick companion JAR into the same MCBench-managed instance. For an existing managed candidate, the additional JAR is copied atomically and SHA-512 verified without replacing a different file. An unmarked Prism instance is not modified.
+- Added bounded retry support for `assert-block` via optional `timeoutSeconds` (1–1800). It retries transient `void_air`/unloaded-chunk observations and still fails if the expected identity/state never appears.
+- Added unit tests proving the action-adapter registry composes with and does not replace the existing runtime, and that the tick adapter reports the requested/observed tick delta.
+
+**New standalone Procedure:** `piston-extender-cycle.procedure` v0.3.0. It has no world fixture; it reuses the already saved `Fastest piston extender` world and the managed Prism instance ID taken from the successful v0.2 `Results.zip` execution. It verifies the lever is powered, verifies the diamond block is at the extended endpoint `(24, -30, 116)`, positions the player, waits at least 9 completed game ticks, toggles the lever off through normal client interaction, waits at least 300 further completed game ticks, then verifies the lever is off and the diamond block is back at `(24, -30, 16)`.
+
+**Import order for the modularity test:** keep the original Control Bridge Adapter Package installed; import the new Fabric Game Tick Wait Adapter Package separately; import the new Procedure ZIP separately; then select the supplied Import Plan YAML. Verify the assigned Prism candidate to add/verify the supplemental JAR in the same managed instance. The execution records should show `prism-fabric-client-control` as handler for ordinary world/client actions and `fabric-game-tick-wait` as the handler for both `wait-game-ticks` actions.
+
+The tick add-on build and full .NET/Windows workflow are being validated in CI. The live piston cycle has not been run on the user's PC; its final diamond-block state and tick-window behavior still require real Minecraft verification.

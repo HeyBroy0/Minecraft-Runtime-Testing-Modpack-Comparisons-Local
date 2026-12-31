@@ -48,7 +48,19 @@ The companion mod is executable game code. It must be built from a reviewed sour
 
 ## Workload and measurement integrations
 
-### First registered Prism/Fabric client integration
+### Supplemental runtime action adapters
+
+The runtime lifecycle and individual action implementations are intentionally separable. `IBenchmarkRuntimeAdapter` remains the single owner for a runtime target. The app now also has `IRuntimeActionAdapter`, which may claim one or more typed action IDs on an already registered runtime. The registry rejects duplicate action/runtime ownership and refuses to register an action adapter before its lifecycle runtime exists.
+
+The action coordinator routes in this order: workload engine for `run-*` actions, supplemental runtime action adapter for a registered typed action, then the lifecycle runtime session for its own actions. The result stores the actual action handler ID/version. This lets one Procedure combine operations from cooperating packages while preserving a single Minecraft process/session.
+
+The first implementation is `FabricGameTickWaitActionAdapter` v0.1.0. It implements only `wait-game-ticks` for `prism-fabric-client`. Its separate Fabric mod `mcbench_game_tick_adapter` v0.1.0 subscribes to the integrated server's END_SERVER_TICK event and exposes a monotonic completed-tick counter on a typed, authenticated loopback extension route. The parent Prism/Fabric runtime session only exposes the fixed GET `/v1/ticks` route under extension ID `game-ticks`; arbitrary paths, HTTP methods, and request bodies are rejected.
+
+The action waits for at least N completed server ticks rather than delaying for N/20 seconds. It reports starting/target/ending counters and the actual observed delta, since sampling can occur after the target tick if the client thread is delayed. This is explicitly different from a wall-clock wait.
+
+See [Modular Action Adapters](MODULAR_ACTION_ADAPTERS.md) for the full composition contract and the piston retraction example.
+
+## First registered Prism/Fabric client integration
 
 The first reviewed host integration is PrismFabricClientRuntimeAdapter, paired with the first-party Fabric client mod in integrations/fabric-control-bridge.
 
@@ -64,7 +76,7 @@ The adapter lifecycle is:
 
 For the piston test, the client interaction handler checks the expected lever block and initial powered=false state, requires an empty hotbar slot, invokes the ordinary client interaction method with a BlockHitResult, and polls until the client reports the requested powered=true result. The adapter never directly writes the lever block-state property.
 
-The v0.2 Import Plan pins Fabric API 0.166.2+26.3 (Modrinth version ID Zns5SSRA) because the bridge uses Fabric client lifecycle events. Fabric API and the bridge JAR are installed as separate mod files and both are SHA-512 verified in the Prism instance.
+The v0.2 Import Plan pins Fabric API 0.166.2+26.3 (Modrinth version ID Zns5SSRA) because the bridge uses Fabric client lifecycle events. Fabric API and the bridge JAR are installed as separate mod files and both are SHA-512 verified in the Prism instance. The optional game-tick adapter is installed as a separate JAR only when its Adapter Package is imported; the Prism provisioner then adds and verifies both reviewed companion JARs in the same managed instance.
 
 This first Procedure is a control smoke test only. It does not collect piston throughput, tick duration, FPS, frame-time, CPU/GPU, or network performance.
 
