@@ -75,9 +75,16 @@ final class ControlHttpServer {
         }
 
         JsonObject config = JsonParser.parseString(Files.readString(configPath, StandardCharsets.UTF_8)).getAsJsonObject();
-        String configuredSessionId = requiredString(config, "sessionId");
-        String configuredToken = requiredString(config, "token");
-        Path configuredStateFile = Path.of(requiredString(config, "stateFile")).toAbsolutePath().normalize();
+        String configuredSessionId;
+        String configuredToken;
+        Path configuredStateFile;
+        try {
+            configuredSessionId = requiredString(config, "sessionId");
+            configuredToken = requiredString(config, "token");
+            configuredStateFile = Path.of(requiredString(config, "stateFile")).toAbsolutePath().normalize();
+        } catch (RequestFailure failure) {
+            throw new IOException("The staged MCBench Control Bridge configuration is invalid.", failure);
+        }
         if (!configuredSessionId.matches("[A-Za-z0-9._-]{8,100}") || configuredToken.length() < 48) {
             throw new IOException("MCBench bridge session configuration is malformed.");
         }
