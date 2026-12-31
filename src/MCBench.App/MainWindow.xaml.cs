@@ -215,6 +215,7 @@ public partial class MainWindow : Window
 
         _adapterRegistry.RegisterActionAdapter(new FabricGameTickWaitActionAdapter(package));
         AddActivity($"Registered supplemental Fabric game-tick action adapter {package.Manifest.Id} v{package.Manifest.Version} alongside runtime '{runtime.Id}'.");
+        RefreshSelectedImportPlanPreflight();
     }
 
     private void RefreshProcedureStatus()
@@ -278,14 +279,36 @@ public partial class MainWindow : Window
                 ? $"Prism instances assigned: {assigned}/{result.Plan.Candidates.Count}; verification will reuse these instances and keep this plan."
                 : $"Prism provisioning available: {assigned}/{result.Plan.Candidates.Count} candidates already assigned."
             : "Prism provisioning unavailable for this plan/runtime or current Prism configuration.";
-        ImportPlanSelectionText.Text = (preflight.IsRunnable
-            ? $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; all required integrations are available."
-            : $"Selected: {Path.GetFileName(path)} — structurally valid; {result.ScheduledExecutions:N0} scheduled executions; " +
-              $"{result.MissingCapabilities.Count} missing capabilities; {preflight.MissingAdapters.Count} missing adapter/action registrations.") +
+        var runBlockers = new List<string>();
+        runBlockers.AddRange(preflight.Validation.MissingCapabilities
+            .Select(capability => $"Missing capability: {capability}"));
+        runBlockers.AddRange(preflight.MissingAdapters
+            .Select(adapter => $"Missing adapter/action registration: {adapter}"));
+        foreach (var candidate in result.Plan.Candidates.Where(candidate =>
+                     string.IsNullOrWhiteSpace(candidate.PrismInstanceId) ||
+                     !_prismService.TryGetInstanceDirectory(candidate.PrismInstanceId, out _)))
+        {
+            runBlockers.Add(string.IsNullOrWhiteSpace(candidate.PrismInstanceId)
+                ? $"Candidate '{candidate.Id}' has no assigned Prism instance ID."
+                : $"Candidate '{candidate.Id}' instance '{candidate.PrismInstanceId}' is not present in the currently selected Prism data profile '{_paths.PrismDataDirectory}'.");
+        }
+
+        ImportPlanSelectionText.Text = (runBlockers.Count == 0 && preflight.IsRunnable
+            ? $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; all required integrations and candidate instances are ready."
+            : $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; Run is blocked by {runBlockers.Count} condition(s).") +
               Environment.NewLine + provisionState +
-              (preflight.IsRunnable && !candidatesReady
-                  ? Environment.NewLine + "Provision the Prism candidate before running this plan."
-                  : "");
+              (runBlockers.Count == 0 && preflight.IsRunnable
+                  ? Environment.NewLine + "Run Import Plan is available."
+                  : Environment.NewLine + string.Join(Environment.NewLine, runBlockers));
+    }
+
+    private void RefreshSelectedImportPlanPreflight()
+    {
+        if (_selectedImportPlanPath is null || !File.Exists(_selectedImportPlanPath))
+            return;
+
+        var validation = _importPlanService.LoadAndValidate(_selectedImportPlanPath);
+        SetSelectedImportPlan(_selectedImportPlanPath, validation);
     }
 
     private string GetImportSourceDirectory()
@@ -421,7 +444,7 @@ public partial class MainWindow : Window
                 (allCandidatesWereAlreadyAssigned
                     ? $"\n\nExisting provisioned Import Plan retained:\n{selectedPlanPath}"
                     : $"\n\nProvisioned Import Plan snapshot saved to:\n{selectedPlanPath}") +
-                "\n\nThe Run Import Plan button remains disabled until the Prism/Fabric runtime adapter and required in-game action handlers are implemented.",
+                "\n\nMCBench has re-evaluated the selected plan. Check the Import Plan status line for any remaining Run blockers.",
                 "Prism candidates ready", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (OperationCanceledException)
@@ -569,6 +592,7 @@ public partial class MainWindow : Window
             ActivateFabricGameTickWaitAdapterIfInstalled();
             RefreshAdapterPackages();
             RefreshProcedureStatus();
+            RefreshSelectedImportPlanPreflight();
             AddActivity($"Imported Adapter Package '{imported.Manifest.Id}' v{imported.Manifest.Version}; SHA-256 {imported.PackageSha256}.");
             MessageBox.Show(this,
                 $"Imported {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version}).\n\n" +
