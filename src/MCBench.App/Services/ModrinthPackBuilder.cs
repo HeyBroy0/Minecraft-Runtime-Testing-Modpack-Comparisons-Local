@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using MCBench.Models;
@@ -122,8 +123,8 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
 
             foreach (var localMod in additionalMods)
             {
-                var entry = archive.CreateEntry($"overrides/mods/{localMod.FileName}", CompressionLevel.Optimal);
-                await using var output = entry.Open();
+                var modEntry = archive.CreateEntry($"overrides/mods/{localMod.FileName}", CompressionLevel.Optimal);
+                await using var output = modEntry.Open();
                 await using var input = File.OpenRead(localMod.FilePath);
                 await input.CopyToAsync(output, cancellationToken);
             }

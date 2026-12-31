@@ -769,8 +769,9 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
         {
             if (_stopped)
                 return new AdapterStopResult(true, null);
-            _stopped = true;
-            return await owner.StopSessionAsync(http, gameProcess, prepared, cancellationToken);
+            var result = await owner.StopSessionAsync(http, gameProcess, prepared, cancellationToken);
+            _stopped = result.Graceful;
+            return result;
         }
 
         public async ValueTask DisposeAsync()
