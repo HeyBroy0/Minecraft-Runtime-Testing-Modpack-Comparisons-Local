@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     private readonly GitHubPlanService _githubPlanService;
     private readonly PrismInstanceProvisioner _instanceProvisioner;
     private readonly ProcedureRegistry _procedures;
+    private readonly AdapterPackageRegistry _adapterPackages;
+    private readonly ExperimentBundleService _experimentBundles;
     private readonly ImportPlanService _importPlanService;
     private readonly ImportPlanCompiler _importPlanCompiler;
     private readonly BenchmarkAdapterRegistry _adapterRegistry;
@@ -65,7 +67,9 @@ public partial class MainWindow : Window
         _githubPlanService = new GitHubPlanService(_paths);
         _instanceProvisioner = new PrismInstanceProvisioner(_prismService, new ModrinthPackBuilder(_paths));
         _procedures = new ProcedureRegistry(_paths);
+        _adapterPackages = new AdapterPackageRegistry(_paths);
         _importPlanService = new ImportPlanService(_procedures);
+        _experimentBundles = new ExperimentBundleService(_paths, _adapterPackages, _procedures, _importPlanService);
         _importPlanCompiler = new ImportPlanCompiler(_procedures);
         _adapterRegistry = new BenchmarkAdapterRegistry();
         _procedureExecutionCoordinator = new ProcedureExecutionCoordinator(
@@ -90,6 +94,8 @@ public partial class MainWindow : Window
             RefreshPrismStatus();
             RefreshModuleStatus();
             RefreshProcedureStatus();
+            RefreshAdapterPackages();
+            RefreshExperimentBundles();
             AddActivity("Portable workspace initialised.");
             AddActivity("Local SQLite database ready.");
 
@@ -158,10 +164,28 @@ public partial class MainWindow : Window
         var procedures = _procedures.GetInstalledProcedures();
         var runnable = procedures.Count(p => p.IsRunnable);
         ProcedureStatusText.Text = procedures.Count == 0
-            ? "No Procedure packages installed. Import an AI-created Procedure ZIP to add workload definitions and fixture data."
-            : $"Installed Procedure packages: {procedures.Count}; {runnable} have all declared capabilities marked implemented. Runtime/action routes are checked separately.";
+            ? "No Procedure packages installed. Import a Procedure ZIP or an Experiment Bundle."
+            : $"Installed Procedure packages: {procedures.Count}; {runnable} have all declared Procedure capabilities implemented.";
         AdapterStatusText.Text = _adapterRegistry.Summary +
-            " No runtime integrations are registered in this build; Import Plans remain non-runnable until their required adapters are implemented and registered.";
+            " Package installation is separate from runtime registration; imported descriptors do not execute code.";
+    }
+
+    private void RefreshAdapterPackages()
+    {
+        var packages = _adapterPackages.GetInstalledPackages();
+        AdapterPackageStatusText.Text = packages.Count == 0
+            ? "No Adapter Packages installed."
+            : "Adapter Packages:\n" + string.Join("\n", packages.Select(p =>
+                $"{p.Manifest.Name} v{p.Manifest.Version} — {p.Status}"));
+    }
+
+    private void RefreshExperimentBundles()
+    {
+        var bundles = _experimentBundles.GetInstalledBundles();
+        ExperimentBundleStatusText.Text = bundles.Count == 0
+            ? "No Experiment Bundles installed."
+            : "Installed Experiment Bundles:\n" + string.Join("\n", bundles.Select(b =>
+                $"{b.Manifest.Name} v{b.Manifest.Version} — {b.RuntimeStatus}\n  Adapter {b.AdapterId}; Procedure {b.ProcedureId}; Plan {Path.GetFileName(b.ImportPlanPath)}"));
     }
 
     private void SetSelectedImportPlan(string path, ImportPlanValidationResult result)
@@ -228,6 +252,78 @@ public partial class MainWindow : Window
             "Import Plan validation", MessageBoxButton.OK,
             preflight?.IsRunnable == true ? MessageBoxImage.Information :
             result.IsValid ? MessageBoxImage.Warning : MessageBoxImage.Error);
+    }
+
+    private void ImportExperimentBundle_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import a complete MCBench Experiment Bundle",
+            InitialDirectory = _paths.ExperimentsDirectory,
+            Filter = "MCBench Experiment Bundles (*.mcbundle.zip;*.zip)|*.mcbundle.zip;*.zip",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var imported = _experimentBundles.ImportBundle(dialog.FileName);
+            RefreshProcedureStatus();
+            RefreshAdapterPackages();
+            RefreshExperimentBundles();
+            var validation = _importPlanService.LoadAndValidate(imported.ImportPlanPath);
+            SetSelectedImportPlan(imported.ImportPlanPath, validation);
+            AddActivity($"Imported Experiment Bundle '{imported.Manifest.Id}' v{imported.Manifest.Version}; SHA-256 {imported.PackageSha256}.");
+            var message =
+                $"Bundle: {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version})\n" +
+                $"Adapter: {imported.Adapter.Manifest.Id} v{imported.Adapter.Manifest.Version}\n" +
+                $"Procedure: {imported.Procedure.Manifest.Id} v{imported.Procedure.Manifest.Version}\n" +
+                $"Import Plan: {Path.GetFileName(imported.ImportPlanPath)}\n" +
+                $"Scheduled executions: {imported.ScheduledExecutions}\n\n" +
+                $"Adapter status: {imported.Adapter.Status}\n" +
+                $"Plan missing capabilities: {string.Join(", ", imported.MissingCapabilities)}\n\n" +
+                "All parts were imported and validated. The adapter descriptor is not yet a runnable Minecraft integration in this app build.";
+            MessageBox.Show(this, message, "Experiment Bundle imported",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Experiment Bundle import rejected: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Experiment Bundle rejected",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ImportAdapterPackage_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import a separately versioned MCBench Adapter Package",
+            InitialDirectory = _paths.AdaptersDirectory,
+            Filter = "MCBench Adapter Packages (*.zip)|*.zip",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var imported = _adapterPackages.ImportPackage(dialog.FileName);
+            RefreshAdapterPackages();
+            RefreshProcedureStatus();
+            AddActivity($"Imported Adapter Package '{imported.Manifest.Id}' v{imported.Manifest.Version}; SHA-256 {imported.PackageSha256}.");
+            MessageBox.Show(this,
+                $"Imported {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version}).\n\n" +
+                $"Artifact verified: {imported.ArtifactVerified}\n{imported.Status}",
+                "Adapter Package imported", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Adapter Package import rejected: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Adapter Package rejected",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void ImportProcedure_Click(object sender, RoutedEventArgs e)

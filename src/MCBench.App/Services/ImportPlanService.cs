@@ -81,8 +81,8 @@ public sealed class ImportPlanService(ProcedureRegistry procedures)
              !VersionPattern.IsMatch(plan.Target.FabricLoaderVersion)))
             errors.Add("target.fabricLoaderVersion must be an exact version string of at most 64 supported characters.");
 
-        if (plan.Candidates.Count is < 2 or > MaximumCandidates)
-            errors.Add($"Import Plans require 2 to {MaximumCandidates} candidates.");
+        if (plan.Candidates.Count is < 1 or > MaximumCandidates)
+            errors.Add($"Import Plans require 1 to {MaximumCandidates} candidates. A single-candidate Procedure run is valid; comparisons can select multiple candidates.");
         if (plan.Steps.Count is < 1 or > MaximumSteps)
             errors.Add($"Import Plans require 1 to {MaximumSteps} procedure steps.");
 

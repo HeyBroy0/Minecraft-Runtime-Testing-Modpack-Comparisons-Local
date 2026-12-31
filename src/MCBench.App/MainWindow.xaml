@@ -67,10 +67,14 @@
                             <TextBlock Text="Import Plans compose candidates, selected Procedure workloads, repetitions, warm-ups, and execution order." FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="Procedure ZIPs add declarative workload definitions and verified world fixtures. They do not execute imported code or install adapters." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,5,0,10" />
                             <WrapPanel>
+                                <Button Content="Import Experiment Bundle (.zip)…" Click="ImportExperimentBundle_Click" FontWeight="SemiBold" />
+                                <Button Content="Import Adapter Package…" Click="ImportAdapterPackage_Click" />
                                 <Button Content="Validate / select Import Plan…" Click="ValidateImportPlan_Click" />
                                 <Button Content="Load Import Plan from GitHub…" Click="LoadImportPlanFromGitHub_Click" />
                                 <Button Content="Import Procedure ZIP…" Click="ImportProcedure_Click" />
                             </WrapPanel>
+                            <TextBlock x:Name="ExperimentBundleStatusText" Text="No Experiment Bundles installed." TextWrapping="Wrap" FontSize="11" Foreground="#526176" Margin="0,8,0,4" />
+                            <TextBlock x:Name="AdapterPackageStatusText" Text="No Adapter Packages installed." TextWrapping="Wrap" FontSize="11" Foreground="#526176" Margin="0,0,0,8" />
                             <TextBlock x:Name="ImportPlanSelectionText" Text="No Import Plan selected." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,10,0,6" />
                             <TextBlock x:Name="ProcedureStatusText" Text="No Procedure packages installed." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,0,0,5" />
                             <TextBlock x:Name="AdapterStatusText" Text="Runtime adapters: 0; workload engines: 0; measurement providers: 0." TextWrapping="Wrap" FontSize="11" Foreground="#9A6500" Margin="0,0,0,8" />

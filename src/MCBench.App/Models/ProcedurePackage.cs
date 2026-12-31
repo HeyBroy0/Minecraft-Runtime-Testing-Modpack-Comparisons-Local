@@ -21,6 +21,7 @@ public sealed class ProcedureFixture
     public string Sha256 { get; set; } = "";
     public string MinecraftVersion { get; set; } = "";
     public int? DataVersion { get; set; }
+    public string? WorldFolderName { get; set; }
 }
 
 public sealed class ProcedureWorkload
@@ -40,9 +41,7 @@ public sealed class ProcedureMeasurement
 {
     public string Provider { get; set; } = "";
     public string Profile { get; set; } = "";
-    /// <summary>Required only by network-traffic: loopback or lan.</summary>
     public string? Topology { get; set; }
-    /// <summary>Optional measurement window limit in seconds, 5-600.</summary>
     public int? DurationSeconds { get; set; }
 }
 
@@ -57,6 +56,8 @@ public sealed class ProcedureAction
     public string? ExpectedBlock { get; set; }
     public string? ExpectedState { get; set; }
     public string? ResultingState { get; set; }
+    public string? Face { get; set; }
+    public string? WorldName { get; set; }
     public int? ExpectedCount { get; set; }
     public string? EntityType { get; set; }
     public int? Ticks { get; set; }

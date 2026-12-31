@@ -29,7 +29,7 @@
     },
     "candidates": {
       "type": "array",
-      "minItems": 2,
+      "minItems": 1,
       "maxItems": 64,
       "items": {
         "type": "object",

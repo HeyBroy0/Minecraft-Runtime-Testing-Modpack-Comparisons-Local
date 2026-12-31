@@ -38,6 +38,8 @@ public static class ProcedureCapabilityCatalog
             ["prism.instance.provision"] = new("prism.instance.provision", "implemented", "Provision and verify pinned Fabric instances through Prism."),
             ["minecraft.process.observe"] = new("minecraft.process.observe", "implemented", "Observe a Minecraft Java process and request a graceful close."),
             ["minecraft.client.lifecycle"] = new("minecraft.client.lifecycle", "planned", "Start a selected client instance, detect world readiness, and close it gracefully."),
+            ["minecraft.world.open"] = new("minecraft.world.open", "planned", "Open a named single-player save through the Minecraft client world-opening flow."),
+            ["minecraft.time.wait"] = new("minecraft.time.wait", "planned", "Wait for a bounded elapsed real-time interval without converting it to game ticks."),
             ["minecraft.fixture.clone"] = new("minecraft.fixture.clone", "planned", "Restore an immutable fixture into a fresh disposable world copy."),
             ["minecraft.fixture.verify"] = new("minecraft.fixture.verify", "planned", "Verify fixture identity, initial state, and required loaded regions."),
             ["minecraft.fixture.restore"] = new("minecraft.fixture.restore", "planned", "Discard a working copy and restore the fixture baseline."),
@@ -63,6 +65,8 @@ public static class ProcedureCapabilityCatalog
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["wait-client-ready"] = "minecraft.client.lifecycle",
+            ["open-singleplayer-world"] = "minecraft.world.open",
+            ["wait-elapsed"] = "minecraft.time.wait",
             ["clone-world-fixture"] = "minecraft.fixture.clone",
             ["verify-world-fixture"] = "minecraft.fixture.verify",
             ["restore-world-fixture"] = "minecraft.fixture.restore",

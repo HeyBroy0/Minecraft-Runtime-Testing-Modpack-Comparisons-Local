@@ -238,6 +238,19 @@ public sealed class ProcedureRegistry(PortablePaths paths)
         return new ProcedureImportResult(manifest, packageHash, finalDirectory);
     }
 
+    public void RemoveImportedPackageIfUnchanged(string id, string version, string packageSha256)
+    {
+        var directory = Path.Combine(paths.ProceduresDirectory, id, version);
+        var hashPath = Path.Combine(directory, "package.sha256");
+        try
+        {
+            if (IsRegularFile(hashPath) &&
+                string.Equals(File.ReadAllText(hashPath).Trim(), packageSha256, StringComparison.OrdinalIgnoreCase))
+                TryDeleteDirectory(directory);
+        }
+        catch { /* Preserve the original bundle-import failure. */ }
+    }
+
     private static bool ValidateManifest(ProcedureManifest manifest, out string error)
     {
         if (manifest.Schema != "mcbench-procedure/v1")
@@ -437,6 +450,15 @@ public sealed class ProcedureRegistry(PortablePaths paths)
             case "wait-client-ready":
                 if (!InRange(action.TimeoutSeconds, 15, 300))
                     error = "timeoutSeconds must be between 15 and 300.";
+                break;
+            case "open-singleplayer-world":
+                if (string.IsNullOrWhiteSpace(action.WorldName) || action.WorldName.Length > 100 ||
+                    action.WorldName.Contains('/') || action.WorldName.Contains('\\\\'))
+                    error = "worldName must be a single existing Minecraft save folder name (1-100 characters).";
+                break;
+            case "wait-elapsed":
+                if (!InRange(action.DurationSeconds, 1, 3600))
+                    error = "durationSeconds must be between 1 and 3600.";
                 break;
             case "clone-world-fixture":
             case "verify-world-fixture":

@@ -166,7 +166,9 @@
                 },
                 "action": {
                   "enum": [
-                    "wait-client-ready",
+                     "wait-client-ready",
+                    "open-singleplayer-world",
+                    "wait-elapsed",
                     "clone-world-fixture",
                     "verify-world-fixture",
                     "restore-world-fixture",
@@ -219,6 +221,34 @@
                     "string",
                     "null"
                   ]
+                },
+                "resultingState": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "face": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "down",
+                    "up",
+                    "north",
+                    "south",
+                    "west",
+                    "east",
+                    null
+                  ]
+                },
+                "worldName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 100
                 },
                 "resultingState": {
                   "type": [
