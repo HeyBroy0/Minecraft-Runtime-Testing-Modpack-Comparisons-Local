@@ -32,7 +32,18 @@ public sealed class ProcedureWorkload
     public List<string> RuntimeTargets { get; set; } = [];
     public string? FixtureId { get; set; }
     public List<string> RequiredCapabilities { get; set; } = [];
+    public List<ProcedureMeasurement> Measurements { get; set; } = [];
     public List<ProcedureAction> Actions { get; set; } = [];
+}
+
+public sealed class ProcedureMeasurement
+{
+    public string Provider { get; set; } = "";
+    public string Profile { get; set; } = "";
+    /// <summary>Required only by network-traffic: loopback or lan.</summary>
+    public string? Topology { get; set; }
+    /// <summary>Optional measurement window limit in seconds, 5-600.</summary>
+    public int? DurationSeconds { get; set; }
 }
 
 public sealed class ProcedureAction
