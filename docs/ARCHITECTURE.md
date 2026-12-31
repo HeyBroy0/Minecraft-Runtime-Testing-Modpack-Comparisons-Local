@@ -7,7 +7,9 @@ MCBench is the desktop orchestrator. It does not implement a Minecraft launcher,
 - **MCBench desktop app:** validates declarative plans, provisions portable paths, resolves repository instructions, builds a Modrinth pack, coordinates Prism import, runs bounded observations, and stores results.
 - **Prism Launcher:** owns Minecraft authentication, instance metadata, assets, libraries, game/loader installation, and launch configuration. MCBench invokes its CLI with a validated instance ID or local .mrpack.
 - **Modrinth API:** supplies immutable project/version metadata, compatibility declarations, dependencies, download locations, and file hashes. MCBench uses exact pinned version IDs and does not resolve "latest".
-- **Minecraft-side workload modules:** intended to execute deterministic work inside the client or dedicated server and export structured results. These in-game adapters are not implemented yet.
+- **Workload and fixture layer:** versioned world fixtures and declarative workloads define controlled setup, typed actions, expected states, reset procedures, and camera contracts. The desktop app does not execute these definitions yet.
+- **Execution adapters:** reviewed client, integrated-server, dedicated-server, or network harnesses perform workload actions and export structured results. MineBench/PresentMon client lifecycle integration and fixture control adapters remain future work.
+- **Measurement providers:** explicit collectors such as PresentMon, Spark, JFR, hardware sensors, and the built-in process observer each own their metric schema and lifecycle. A metric provider does not itself create benchmark work.
 - **Windows Management Instrumentation:** identifies Minecraft Java processes by command-line metadata.
 - **SQLite:** stores run metadata and artifact hashes. JSON/CSV files remain under Results.
 
@@ -21,13 +23,13 @@ MCBench is the desktop orchestrator. It does not implement a Minecraft launcher,
           instances/
         Java/
         Plans/
-        Modules/<module-id>/<version>/
+        Modules/<module-id>/<version>/  # legacy data-only adapter profiles
         Results/<run-id>/
         Cache/GeneratedPacks/
         Logs/
         Database/mcbench.sqlite
 
-Prism is always started with MCBench's Data/PrismData application root. Instances created in a different Prism profile are not visible to this runner.
+Prism imports and launches use the selected Prism data root shown in the UI. Windows defaults to the standard %APPDATA%/PrismLauncher root; a selected portable Prism installation uses its adjacent portable profile. The older MCBench Data/PrismData profile can be selected explicitly and is never silently merged or deleted.
 
 ## Repository plan trust model
 
@@ -73,9 +75,20 @@ This build implements one process-observation adapter:
 
 This is early-start process telemetry. It is not title-screen readiness, FPS, frame time, GPU utilization, tick duration, throughput, or steady-state gameplay.
 
-## Module package model
+## Integration and extension model
 
-Module ZIPs are data-only metadata. They can contain only root-level module.json, README.md, and LICENSE text files within strict size limits. A module can select only a built-in adapter. MCBench never loads assemblies, JARs, scripts, or native code from module archives. Actual new benchmark workloads require reviewed application adapters and, where appropriate, separate Minecraft-side JARs.
+The current module ZIP importer is a **metadata-profile importer**, not a plugin or tool installer. It accepts only root-level module.json, README.md, and LICENSE text; the manifest can select only the adapter compiled into MCBench. The only accepted adapter today is minecraft-process-observer. It cannot add MineBench, PresentMon, Spark, JFR, a server harness, measurement collectors, Minecraft commands, or executable code.
+
+Keep the concepts separate:
+- **Fixtures** are immutable world data plus hashes and operator/runbook documentation.
+- **Workload definitions** are declarative state machines with typed, allow-listed actions, timing, preconditions, postconditions, reset rules, and camera setup.
+- **Measurement providers** acquire named metrics and preserve tool/source/version provenance.
+- **Execution adapters / harnesses** are reviewed code that performs work, coordinates processes, applies approved actions, validates outcomes, and writes structured results.
+- **Campaign plans** compose fixtures, workloads, adapters, providers, variants, and repetitions.
+
+Use fixed, reviewed command templates inside a specific adapter when a tool needs Minecraft console commands. Plans select an operation and typed parameters; they must not contain arbitrary chat/console text, shell commands, scripts, executable paths, or class names. An imported ZIP must never gain arbitrary process, file, or network access.
+
+See [INTEGRATION_MODEL.md](INTEGRATION_MODEL.md) for the capability layers, trust boundaries, repository responsibilities, migration recommendation, and illustrative campaign structure. The workload fixture documentation standard is in [workloads/README.md](../workloads/README.md).
 
 ## Measurement boundaries
 
