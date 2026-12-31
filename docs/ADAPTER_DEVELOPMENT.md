@@ -48,7 +48,27 @@ The companion mod is executable game code. It must be built from a reviewed sour
 
 ## Workload and measurement integrations
 
-### Client rendering
+### First registered Prism/Fabric client integration
+
+The first reviewed host integration is PrismFabricClientRuntimeAdapter, paired with the first-party Fabric client mod in integrations/fabric-control-bridge.
+
+The adapter is activated only when MCBench finds the expected Adapter Package host ID, compatible bridge version, and a SHA-256-verified companion JAR. It does not load that JAR into the MCBench process. Instead, the Prism provisioner adds the JAR to a newly created MCBench-managed Minecraft instance alongside the exact Modrinth dependencies pinned by the Import Plan.
+
+The adapter lifecycle is:
+
+1. PrepareAsync verifies that the target Prism instance is MCBench-managed, verifies the installed fixture ZIP hash, restores a clean save copy under minecraft/saves/, verifies the bridge JAR hash, and stages a run-scoped bridge configuration.
+2. StartAsync launches the exact named Prism instance in the configured Prism data profile, waits for the bridge state file, verifies bridge ID/version/session ID, and attaches to the Minecraft Java process.
+3. Typed Procedure actions call a loopback HTTP API protected by a random per-run token. The server binds only to 127.0.0.1 on an ephemeral port and the mod remains inert when no run configuration is present.
+4. The bridge supports client readiness, opening a named existing save, block-state inspection, safe player positioning near a block, and normal client useItemOn interaction. MCBench handles elapsed real-time waits and fixture marker verification.
+5. Stop asks the client to close normally and waits for process exit. It does not force-terminate Minecraft if graceful shutdown fails.
+
+For the piston test, the client interaction handler checks the expected lever block and initial powered=false state, requires an empty hotbar slot, invokes the ordinary client interaction method with a BlockHitResult, and polls until the client reports the requested powered=true result. The adapter never directly writes the lever block-state property.
+
+The v0.2 Import Plan pins Fabric API 0.166.2+26.3 (Modrinth version ID Zns5SSRA) because the bridge uses Fabric client lifecycle events. Fabric API and the bridge JAR are installed as separate mod files and both are SHA-512 verified in the Prism instance.
+
+This first Procedure is a control smoke test only. It does not collect piston throughput, tick duration, FPS, frame-time, CPU/GPU, or network performance.
+
+## Client rendering
 
 - The Prism/Fabric runtime adapter owns client startup, title/world readiness, Java process identity, window focus checks, and graceful exit.
 - The MineBench workload engine starts a named built-in or reviewed custom suite, waits for the suite's completion signal, and imports MineBench's structured output.
@@ -76,13 +96,13 @@ The app now has a separate Adapter Package manifest and registry. It accepts pac
 
 The Experiment Bundle importer composes the adapter, Procedure, fixture, and Import Plan registries so a related set of parts can be installed in one operation. The same three component types can still be installed separately. Bundle and component manifests are independently versioned; component references are checked before installation is committed.
 
-**The current infrastructure does not execute imported adapter code.** It does not load JARs into MCBench, run imported DLLs/scripts, or register a host integration merely because an adapter manifest claims capabilities. A matching, reviewed host integration must be implemented and registered in the app. The current piston test package is therefore an adapter descriptor with no companion JAR and is intentionally non-runnable.
+Adapter Package import does not load JARs into MCBench or execute arbitrary imported assemblies/scripts. The application only activates the explicitly reviewed mcbench.prism-fabric-client-control integration when the expected v0.2.0 companion JAR is present and its declared hash verifies. That known JAR is installed as a Fabric mod in an MCBench-managed Minecraft instance; the host adapter communicates with it through the typed loopback protocol described above. Unknown host integration IDs and arbitrary artifacts do not gain execution routes.
 
 External community adapter execution remains a later phase. If untrusted extension logic is introduced, use a separate constrained worker boundary; do not load imported assemblies in-process or let a worker inherit arbitrary filesystem/process/network access.
 
 Prefer WebAssembly for untrusted extension logic because capabilities can be denied by default. If an integration genuinely requires a native worker process, use a narrow JSON request/response protocol and host-enforced OS isolation (for example, a restricted Windows AppContainer with explicitly granted resources). A Windows Job Object is useful for time/memory/process limits but is not, by itself, a security sandbox. Never load an imported DLL into the MCBench process or allow an imported worker to inherit arbitrary filesystem, process, or network access.
 
-Every executable adapter needs compatibility tests, protocol versioning, cancellation/recovery tests, resource limits, authenticated provenance, uninstall/rollback behavior, and documented licensing before it can be enabled. The descriptor/import layer is implemented; executable adapter hosting and the first Prism/Fabric runtime remain outstanding.
+Every executable adapter needs compatibility tests, protocol versioning, cancellation/recovery tests, resource limits, authenticated provenance, uninstall/rollback behavior, and documented licensing before it can be enabled. The first-party Prism/Fabric bridge is built by the repository workflow and has passed CI compilation/tests; an actual Minecraft world run remains to be validated on the target Windows/Prism installation.
 
 ## Authoring rule
 

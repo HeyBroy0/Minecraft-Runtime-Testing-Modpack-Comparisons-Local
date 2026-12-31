@@ -139,20 +139,21 @@ The WPF application now accepts a unified Experiment Bundle ZIP or its individua
 
 Bundle import delegates to the existing Adapter Package Registry, Procedure Registry, and Import Plan Service. It validates the three component identities/versions, verifies adapter and fixture hashes, validates that the plan references the contained Procedure, installs each component under its own versioned workspace location, stores the imported plan, and selects that plan in the UI. The application also supports separate Adapter Package import, Procedure import, and Import Plan selection/validation.
 
-Adapter Package installation is intentionally not adapter execution. A JAR is stored as a hash-verified artifact; it is not loaded into MCBench and does not create host routes. A reviewed runtime integration must be implemented and registered by the application before its declared capabilities can run.
+Adapter Package installation does not load arbitrary JARs into MCBench. The application recognizes one reviewed host integration ID, mcbench.prism-fabric-client-control, and registers its compiled host implementation only when the v0.2.0 companion JAR is present and its declared SHA-256 verifies. The companion is installed as a Fabric client mod in an MCBench-managed Prism instance; the app talks to it through a run-scoped authenticated loopback API.
 
 ## Current implementation truth
 
 As of this checkpoint:
 
 - Data-only module metadata importer: implemented.
-- Adapter Package and Experiment Bundle descriptor import: implemented (hash-verified storage and display only).
+- Adapter Package and Experiment Bundle import: implemented (versioned component installation, integrity validation, and bundled fixture/plan installation).
 - Executable external tool/harness/measurement installer: not implemented.
 - Arbitrary command/script import: deliberately unsupported.
-- Workload fixture runbooks and descriptive manifests: documented; not yet executed by the desktop app.
+- Workload Procedures and fixture manifests: imported and executable for the first Prism/Fabric piston control smoke-test action set.
 - Dedicated-server workloads and paired analysis: implemented in the separate repository, with the stated counter/measurement caveats.
 - Host adapter contracts, registry, integration preflight, sequential Procedure coordinator, and artifact verification: implemented.
-- Actual Prism/Fabric client runtime, Control Bridge, MineBench, PresentMon, Fabric server, Horizon, Calcite, and network adapters/providers: not implemented or registered in the local app.
+- First-party Prism/Fabric client runtime and Minecraft 26.3 Control Bridge: implemented and registered for the v0.2 piston control action set.
+- MineBench, PresentMon, Fabric dedicated-server, Horizon, Calcite, Spark/JFR, and network measurement adapters/providers: not implemented or registered.
 
 
 ## Current Import Plan / Procedure implementation slice
@@ -168,6 +169,6 @@ The architecture decision is to make MCBench the stable orchestration host while
 
 The local app now contains typed interfaces for runtime adapters/sessions, workload engines, and measurement-provider sessions; an adapter registry with one-owner routing; and a sequential Procedure execution coordinator. Providers are declared at workload scope and run concurrently around the `run-*` workload-engine action span. The coordinator preflights all selected candidates and action routes, applies the Import Plan time budget, resets the runtime between executions when requested, routes actions by type, verifies adapter artifacts remain in the execution directory, hashes artifacts, records warm-up/measured status, and writes `result.json` plus `metrics.csv`. Graceful stop confirmation is required before the next candidate starts.
 
-The registry is intentionally empty in the current build. No game/runtime integration has been implemented just by adding these interfaces. The UI reports zero registered adapters/engines/providers and a structurally valid plan remains non-runnable until the relevant capability is implemented, registered, and verified.
+The runtime registry is no longer universally empty: the built-in Prism/Fabric Control Bridge adapter is registered when its matching verified Adapter Package is installed. Workload-engine and measurement-provider registries remain empty in this build. The piston Procedure uses runtime actions rather than a separate run-* workload engine and has no measurement providers, so it can execute as a control smoke test once its candidate instance is provisioned. Other plans remain non-runnable until their own runtime, workload-engine, and measurement routes are registered.
 
 See [ADAPTER_DEVELOPMENT.md](ADAPTER_DEVELOPMENT.md) for the development contract, first-party Fabric Control Bridge design, and the later-phase external Adapter Package isolation model.

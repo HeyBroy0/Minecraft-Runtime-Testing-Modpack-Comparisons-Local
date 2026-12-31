@@ -4,11 +4,13 @@ A portable, local-first Minecraft benchmarking workbench. Initial target: Window
 
 ## Current status
 
-**Repository-driven Prism provisioning, Import Plan / Procedure validation, Experiment Bundle and Adapter Package import, Import Plan candidate provisioning, host adapter contracts, and a sequential execution coordinator are implemented. Actual Minecraft/runtime integrations remain in progress.**
+**The first executable Prism/Fabric client-control integration is implemented.** MCBench can install the verified Control Bridge Adapter Package, provision a managed Minecraft 26.3 / Fabric 0.19.5 Prism client with pinned Fabric API and bridge JAR, stage the hash-verified piston world before launch, and execute the first typed world-control Procedure through a run-scoped local bridge. The Windows workflow also compiles the Fabric companion mod.
 
 MCBench can fetch a YAML benchmark plan from a public GitHub repository at a full commit SHA, resolve exact Modrinth versions and required pinned dependencies, generate a Modrinth modpack archive, and ask Prism Launcher to install Minecraft, Fabric, and the selected mods into isolated instances. MCBench then verifies Minecraft/Fabric component versions and every installed mod JAR's SHA-512 before saving the local runnable plan.
 
-The legacy benchmark adapter measures Prism-launch-to-Minecraft-Java-process detection, process CPU time, and working-set memory during an early-start window. It does **not** measure FPS, frame time, 1% lows, GPU use, tick rate, server throughput, network performance, or steady-state gameplay. The new Import Plan path validates installed declarative Procedure packages, compiles reproducible schedules, preflights runtime/action adapter availability, and includes a sequential execution coordinator. Import Plan candidates can now be provisioned or verified as 1-4 Prism/Fabric client instances, with their instance IDs saved in a separate local plan snapshot. This build still registers zero runtime adapters, workload engines, and measurement providers, so provisioning does not make a new Import Plan runnable.
+The legacy process-observer path remains available and measures Prism-launch-to-Minecraft-Java-process detection, process CPU time, and working-set memory during an early-start window. It does **not** measure FPS, frame time, 1% lows, GPU use, tick rate, server throughput, network performance, or steady-state gameplay. The new Import Plan path supports the first Prism/Fabric client runtime adapter and typed Control Bridge actions for client readiness, save opening, fixture verification, block inspection, safe player positioning, elapsed waits, normal block interaction, and graceful close. MineBench, PresentMon, dedicated-server workloads, Horizon/Calcite, and network measurement integrations are still outstanding.
+
+The v0.2.0 piston bundle is a control smoke test, not yet a performance benchmark. It includes the adapter, Procedure, Import Plan, and original verified Minecraft 26.3 world. Provision the candidate first: MCBench creates a new managed Prism instance, installs Fabric API 0.166.2+26.3 and the bridge, verifies their hashes, and saves the assigned instance ID in a provisioned plan snapshot. The Procedure opens the world, checks the lever at (24, -32, 118), waits 20 real seconds, positions the player within reach, toggles through normal client interaction, and verifies the powered state. The full interactive Minecraft run still needs validation on the target Windows/Prism installation.
 
 Java 25 must already be available and selected in Prism. This build does not install or select a JDK.
 
@@ -76,17 +78,19 @@ The old metadata importer may be deprecated once the plan schema selects built-i
 
 ## Build
 
-Requires the .NET 10 SDK and Windows.
+The desktop app requires the .NET 10 SDK and Windows. Building the Fabric Control Bridge also requires Java 25 and Gradle 9.7.1.
 
     dotnet restore ./src/MCBench.App/MCBench.App.csproj
     dotnet build ./src/MCBench.App/MCBench.App.csproj -c Release
+    gradle --no-daemon -p ./integrations/fabric-control-bridge clean build
     ./scripts/publish-portable.ps1
 
 The publish script creates a self-contained Windows x64 build in artifacts/portable/ and writes `SHA256SUMS.txt` for the MCBench executable. The current executable is not Authenticode-signed; Chrome or Windows reputation-based warnings may still appear for a new unsigned app. The SHA-256 file helps detect a changed or corrupted executable after extraction, but it does not establish publisher identity or replace malware scanning. The build does not bundle third-party launcher or Java binaries.
 
 ## Remaining milestones
 
-1. Implement and register the first end-to-end Prism/Fabric client runtime adapter, MineBench workload engine, and PresentMon measurement provider; validate graceful lifecycle and raw result import.
+1. Validate the v0.2 piston control smoke test on a real Windows/Prism/Minecraft 26.3 installation; resolve any world-opening, reach, interaction, or shutdown issues from its raw action records.
+2. Implement and register the MineBench workload engine and PresentMon provider for static rendering, terrain flight, and controlled entity rendering.
 2. Extend Import Plan candidate provisioning beyond Prism/Fabric clients and add repeatable server-world snapshots. The first 1-4 Prism/Fabric client path is implemented.
 3. Implement MineBench lifecycle/result import and PresentMon parsing for static, terrain, and custom entity-rendering suites.
 4. Implement first-party Fabric server workloads with direct work counters for chunk generation, entity AI, block entities, and redstone.

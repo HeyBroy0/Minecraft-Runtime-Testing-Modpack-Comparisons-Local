@@ -191,3 +191,22 @@ A separate Provision / verify Prism candidates action is now available in the Im
 **Verified:** commit `d94f379b150cde91d60312b874a8c17ef7e85d21` passed Windows Actions restore, build, test, portable publish, and artifact upload. Bundle-import tests also verify provisioned Import Plan snapshots round-trip the Prism instance ID.
 
 **Current next blocker:** the actual Prism/Fabric runtime and Fabric Control Bridge are still not implemented or registered. The new button should let the user verify the Prism instance can be produced from the bundle plan. The Run Import Plan button should remain disabled until the runtime adapter and the client-ready, fixture, world-opening, elapsed-wait, block-inspection, and block-interaction handlers are implemented and tested.
+
+
+## 2026-12-31 follow-up — first Prism/Fabric Control Bridge and piston smoke test
+
+The first reviewed Minecraft client-control integration is now implemented.
+
+- integrations/fabric-control-bridge builds a Fabric 26.3 client mod mcbench_control_bridge v0.2.0 against Java 25, Fabric Loader 0.19.5, and Fabric API 0.166.2+26.3.
+- The bridge is inert unless MCBench stages a per-run configuration. When active it binds an ephemeral port on 127.0.0.1, requires a 256-bit random run token, and exposes typed endpoints for status, opening an existing save, block-state inspection, player positioning for a block interaction, ordinary client block interaction, and normal close.
+- PrismFabricClientRuntimeAdapter is a reviewed host implementation for prism-fabric-client. It verifies the candidate is MCBench-managed, checks adapter/bridge/fixture hashes, restores a fresh fixture copy before launch, writes the session configuration, launches the exact Prism instance in the configured data profile, checks bridge ID/version/session identity, and dispatches the v0.2 action set.
+- Lever interaction checks the precondition (minecraft:lever, powered=false), uses Minecraft's normal client useItemOn path with an empty hotbar slot and a BlockHitResult, then polls for powered=true. The player-position action verifies the target block and a collision-free adjacent standing location within interaction reach. The adapter requests graceful client shutdown and never force-kills Minecraft.
+- The Prism provisioner installs both the hash-pinned Fabric API Modrinth version and the exact bridge JAR into new MCBench-managed instances. It marks an instance as MCBench-managed only after component and mod-file verification. Existing unmarked Prism instances are not modified by the bridge provisioning path.
+- The UI registers the reviewed runtime adapter after a matching, hash-verified Adapter Package v0.2.0 is imported. A plan is run-enabled only after candidate instances are provisioned and their IDs are saved to the separate provisioned plan snapshot. Re-verifying an already-assigned managed instance reuses the same snapshot.
+- Procedure action schemas/validation now include position-player-for-block; the new v0.2 piston Procedure uses actions supported by the adapter and no longer depends on a post-launch fixture-copy action.
+
+Generated bundle: Fastest-Piston-Extender-Control-Smoke-Test-0.2.0.mcbundle.zip contains the actual compiled bridge JAR, adapter manifest, Procedure, one-candidate Import Plan, and original fixture. The plan pins Fabric API 0.166.2+26.3 (Modrinth project P7dR8mSH, version ID Zns5SSRA).
+
+CI verification: commit 8d2c8c7a54dc0899c071a78bf028f5633f7f9f78 passed the Windows workflow's Fabric 26.3 Gradle build, .NET 10 WPF build, application tests, portable x64 publishing, and uploads of both the app and Fabric Control Bridge artifact.
+
+Scope limit: this is an executable control smoke test, not a piston performance benchmark. It validates client lifecycle and control actions but does not collect piston throughput, tick duration, FPS, frame-time, CPU/GPU, or network performance. CI compiled and tested the software components; the full interactive Minecraft run still requires validation on the target Windows/Prism installation.
