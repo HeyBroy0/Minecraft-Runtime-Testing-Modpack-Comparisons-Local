@@ -250,12 +250,6 @@
                   ],
                   "maxLength": 100
                 },
-                "resultingState": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "expectedCount": {
                   "type": [
                     "integer",

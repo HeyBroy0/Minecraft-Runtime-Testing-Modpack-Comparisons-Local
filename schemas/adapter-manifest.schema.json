@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HeyBroy0/Minecraft-Runtime-Testing-Modpack-Comparisons-Local/blob/main/schemas/adapter-manifest.schema.json",
+  "title": "MCBench Adapter Package manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "name", "publisher", "description", "hostApiVersion", "hostIntegrationId", "runtimeTargets", "capabilities"],
+  "properties": {
+    "schema": { "const": "mcbench-adapter/v1" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$" },
+    "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "publisher": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "hostApiVersion": { "const": "mcbench-adapter-host/v1" },
+    "hostIntegrationId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$" },
+    "runtimeTargets": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "enum": ["prism-fabric-client", "prism-fabric-server", "horizon-client", "horizon-server", "calcite-server"] }
+    },
+    "capabilities": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } },
+    "artifact": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["file", "sha256", "kind"],
+      "properties": {
+        "file": { "type": "string", "pattern": "^artifacts/[a-z0-9][a-z0-9._-]{1,63}\\.jar$" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+        "kind": { "const": "fabric-mod" }
+      }
+    }
+  }
+}

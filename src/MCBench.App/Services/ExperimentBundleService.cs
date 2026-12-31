@@ -57,7 +57,11 @@ public sealed class ExperimentBundleService(
                         continue;
                     var packageHash = File.ReadAllText(hashPath).Trim();
                     var planPath = File.ReadAllText(planPathFile).Trim();
-                    if (!Regex.IsMatch(packageHash, "^[0-9a-f]{64}$") || !File.Exists(planPath))
+                    var sourceBundle = Path.Combine(versionDirectory, "source.bundle.zip");
+                    if (!Regex.IsMatch(packageHash, "^[0-9a-f]{64}$") ||
+                        !IsRegularFile(sourceBundle) ||
+                        !string.Equals(HashFile(sourceBundle), packageHash, StringComparison.OrdinalIgnoreCase) ||
+                        !File.Exists(planPath))
                         continue;
                     var planResult = plans.LoadAndValidate(planPath);
                     var adapter = adapters.GetInstalledPackages().FirstOrDefault(x =>
@@ -141,6 +145,24 @@ public sealed class ExperimentBundleService(
         var adapterJson = ReadUtf8(entries[manifest.AdapterManifestPath], 128 * 1024);
         var procedureJson = ReadUtf8(entries[manifest.ProcedureManifestPath], 1024 * 1024);
         var planYaml = ReadUtf8(entries[manifest.ImportPlanPath], 4 * 1024 * 1024);
+        using (var adapterDocument = JsonDocument.Parse(adapterJson))
+        {
+            var root = adapterDocument.RootElement;
+            if (!root.TryGetProperty("id", out var adapterIdElement) ||
+                adapterIdElement.GetString() != manifest.Id + ".adapter" ||
+                !root.TryGetProperty("version", out var adapterVersionElement) ||
+                adapterVersionElement.GetString() != manifest.Version)
+                throw new InvalidDataException("Adapter identity and version must match the enclosing Experiment Bundle.");
+        }
+        using (var procedureDocument = JsonDocument.Parse(procedureJson))
+        {
+            var root = procedureDocument.RootElement;
+            if (!root.TryGetProperty("id", out var procedureIdElement) ||
+                procedureIdElement.GetString() != manifest.Id + ".procedure" ||
+                !root.TryGetProperty("version", out var procedureVersionElement) ||
+                procedureVersionElement.GetString() != manifest.Version)
+                throw new InvalidDataException("Procedure identity and version must match the enclosing Experiment Bundle.");
+        }
         var packageHash = HashFile(archivePath);
         var bundleRoot = Path.Combine(paths.ExperimentsDirectory, manifest.Id, manifest.Version);
         if (Directory.Exists(bundleRoot) || File.Exists(bundleRoot))
@@ -215,6 +237,7 @@ public sealed class ExperimentBundleService(
             File.WriteAllText(Path.Combine(bundleStage, "bundle.sha256"), packageHash + Environment.NewLine, new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(bundleStage, "plan.path"), installedPlanPath, new UTF8Encoding(false));
             File.Copy(installedPlanPath, Path.Combine(bundleStage, planFileName), false);
+            File.Copy(archivePath, Path.Combine(bundleStage, "source.bundle.zip"), false);
             Directory.Move(bundleStage, bundleRoot);
 
             return new ExperimentBundleImportResult(

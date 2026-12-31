@@ -453,7 +453,7 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                 break;
             case "open-singleplayer-world":
                 if (string.IsNullOrWhiteSpace(action.WorldName) || action.WorldName.Length > 100 ||
-                    action.WorldName.Contains('/') || action.WorldName.Contains('\\\\'))
+                    action.WorldName.Contains('/') || action.WorldName.Contains('\\'))
                     error = "worldName must be a single existing Minecraft save folder name (1-100 characters).";
                 break;
             case "wait-elapsed":

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HeyBroy0/Minecraft-Runtime-Testing-Modpack-Comparisons-Local/blob/main/schemas/experiment-bundle.schema.json",
+  "title": "MCBench Experiment Bundle manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "name", "publisher", "description", "adapterManifestPath", "procedureManifestPath", "importPlanPath", "fixturePaths"],
+  "properties": {
+    "schema": { "const": "mcbench/experiment-bundle/v1" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$" },
+    "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "publisher": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "adapterManifestPath": { "const": "adapter/adapter.json" },
+    "procedureManifestPath": { "const": "procedure/procedure.json" },
+    "importPlanPath": { "const": "plan/import-plan.yaml" },
+    "fixturePaths": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^fixtures/[A-Za-z0-9][A-Za-z0-9._-]{1,63}\\.(zip|mcworld)$" }
+    }
+  }
+}
