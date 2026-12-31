@@ -16,7 +16,8 @@ public sealed class ProcedureExecutionCoordinator(
     ImportPlanCompiler compiler,
     ProcedureRegistry procedures,
     BenchmarkAdapterRegistry adapters,
-    PortablePaths paths)
+    PortablePaths paths,
+    ResultsStore resultsStore)
 {
     private static readonly TimeSpan GracefulStopTimeout = TimeSpan.FromSeconds(20);
     private readonly SemaphoreSlim _runGate = new(1, 1);
@@ -115,6 +116,8 @@ public sealed class ProcedureExecutionCoordinator(
                 Path.Combine(runDirectory, "plan.json"),
                 plan,
                 CancellationToken.None);
+            await resultsStore.StartImportPlanRunAsync(
+                runId, plan, started, runDirectory, CancellationToken.None);
 
             var candidateById = plan.Candidates.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
             var records = new List<ProcedureExecutionRecord>();
@@ -220,6 +223,7 @@ public sealed class ProcedureExecutionCoordinator(
                 BuildMetricsCsv(records),
                 new UTF8Encoding(false),
                 CancellationToken.None);
+            await resultsStore.CompleteImportPlanRunAsync(report, CancellationToken.None);
 
             progress?.Report($"Import Plan {status}. Results saved to {runDirectory}.");
             return report;

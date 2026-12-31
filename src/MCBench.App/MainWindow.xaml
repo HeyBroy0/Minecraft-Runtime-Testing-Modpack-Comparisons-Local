@@ -74,6 +74,7 @@
                             <TextBlock x:Name="ImportPlanSelectionText" Text="No Import Plan selected." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,10,0,6" />
                             <TextBlock x:Name="ProcedureStatusText" Text="No Procedure packages installed." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,0,0,5" />
                             <TextBlock x:Name="AdapterStatusText" Text="Runtime adapters: 0; workload engines: 0; measurement providers: 0." TextWrapping="Wrap" FontSize="11" Foreground="#9A6500" Margin="0,0,0,8" />
+                            <TextBlock x:Name="ImportPlanHistoryText" Text="No Import Plan runs recorded yet." TextWrapping="Wrap" FontSize="11" Foreground="#526176" Margin="0,0,0,8" />
                             <WrapPanel>
                                 <Button x:Name="PreviewImportPlanButton" Content="Compile schedule preview…" Click="PreviewImportPlan_Click" IsEnabled="False" />
                                 <Button x:Name="RunImportPlanButton" Content="Run Import Plan" Click="RunImportPlan_Click" IsEnabled="False" FontWeight="SemiBold" />

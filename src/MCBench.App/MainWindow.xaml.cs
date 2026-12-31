@@ -69,7 +69,7 @@ public partial class MainWindow : Window
         _importPlanCompiler = new ImportPlanCompiler(_procedures);
         _adapterRegistry = new BenchmarkAdapterRegistry();
         _procedureExecutionCoordinator = new ProcedureExecutionCoordinator(
-            _importPlanService, _importPlanCompiler, _procedures, _adapterRegistry, _paths);
+            _importPlanService, _importPlanCompiler, _procedures, _adapterRegistry, _paths, _resultsStore);
         _benchmarkUiTimer.Tick += (_, _) => UpdateBenchmarkUi();
         Loaded += MainWindow_Loaded;
     }
@@ -79,6 +79,10 @@ public partial class MainWindow : Window
         try
         {
             await _resultsStore.InitializeAsync();
+            var interruptedRuns = await _resultsStore.MarkInterruptedImportPlanRunsAsync();
+            if (interruptedRuns > 0)
+                AddActivity($"Recovered {interruptedRuns} Import Plan run(s) left in progress by an earlier application exit; they are marked interrupted and their raw files were preserved.");
+            await RefreshImportPlanHistoryAsync();
             WorkspacePathText.Text = _paths.DataDirectory;
             PrismPathTextBox.Text = _settings.Load().PrismExecutable ?? "";
             PrismDataPathText.Text = _paths.PrismDataDirectory;
@@ -137,6 +141,16 @@ public partial class MainWindow : Window
     {
         var modules = _modules.GetAvailableModules();
         ModuleStatusText.Text = $"Available data-only modules: {modules.Count} ({string.Join(", ", modules.Select(m => m.Id))})";
+    }
+
+
+    private async Task RefreshImportPlanHistoryAsync()
+    {
+        var recent = await _resultsStore.GetRecentImportPlanRunsAsync(8);
+        ImportPlanHistoryText.Text = recent.Count == 0
+            ? "No Import Plan runs recorded yet."
+            : "Recent runs:\n" + string.Join("\n", recent.Select(run =>
+                $"{run.StartedUtc.LocalDateTime:g} — {run.PlanName}: {run.Status} ({run.RunId})"));
     }
 
     private void RefreshProcedureStatus()
@@ -377,6 +391,7 @@ public partial class MainWindow : Window
                 summary += "\n\nWarnings:\n" + string.Join("\n", report.Warnings);
 
             AddActivity($"Import Plan {report.Status}; {report.Executions.Count} execution records saved.");
+            await RefreshImportPlanHistoryAsync();
             MessageBox.Show(this, summary, "Import Plan finished",
                 MessageBoxButton.OK,
                 report.Status == "completed" ? MessageBoxImage.Information : MessageBoxImage.Warning);
