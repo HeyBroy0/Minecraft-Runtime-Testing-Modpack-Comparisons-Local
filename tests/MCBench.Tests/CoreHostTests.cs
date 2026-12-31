@@ -1,4 +1,5 @@
 using MCBench.Models;
+using Microsoft.Data.Sqlite;
 using MCBench.Services;
 using Xunit;
 
@@ -42,6 +43,9 @@ public sealed class ResultsStoreTests
         }
         finally
         {
+            // Microsoft.Data.Sqlite pools native connections; clear the test pool before
+            // deleting its temporary database directory on Windows.
+            SqliteConnection.ClearAllPools();
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
