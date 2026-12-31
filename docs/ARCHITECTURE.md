@@ -7,8 +7,10 @@ MCBench is the desktop orchestrator. It does not implement a Minecraft launcher,
 - **MCBench desktop app:** validates declarative plans, provisions portable paths, resolves repository instructions, builds a Modrinth pack, coordinates Prism import, runs bounded observations, and stores results.
 - **Prism Launcher:** owns Minecraft authentication, instance metadata, assets, libraries, game/loader installation, and launch configuration. MCBench invokes its CLI with a validated instance ID or local .mrpack.
 - **Modrinth API:** supplies immutable project/version metadata, compatibility declarations, dependencies, download locations, and file hashes. MCBench uses exact pinned version IDs and does not resolve "latest".
-- **Workload and fixture layer:** versioned world fixtures and declarative workloads define controlled setup, typed actions, expected states, reset procedures, and camera contracts. The desktop app does not execute these definitions yet.
-- **Execution adapters:** reviewed client, integrated-server, dedicated-server, or network harnesses perform workload actions and export structured results. MineBench/PresentMon client lifecycle integration and fixture control adapters remain future work.
+- **Workload and fixture layer:** versioned world fixtures and declarative workloads define controlled setup, typed actions, expected states, reset procedures, and camera contracts. The host coordinator can dispatch these definitions only when matching integrations are registered.
+- **Runtime adapters:** reviewed implementations own process lifecycle, readiness, typed runtime controls, reset, and graceful shutdown for Prism/Fabric, Horizon, and Calcite.
+- **Workload engines:** MineBench and server/network scenario engines perform defined benchmark work through an active runtime session.
+- **Measurement providers:** PresentMon, Spark, JFR, packet capture, hardware sensors, and process observation collect measurements independently from the workload engine.
 - **Measurement providers:** explicit collectors such as PresentMon, Spark, JFR, hardware sensors, and the built-in process observer each own their metric schema and lifecycle. A metric provider does not itself create benchmark work.
 - **Windows Management Instrumentation:** identifies Minecraft Java processes by command-line metadata.
 - **SQLite:** stores run metadata and artifact hashes. JSON/CSV files remain under Results.
@@ -24,6 +26,7 @@ MCBench is the desktop orchestrator. It does not implement a Minecraft launcher,
         Java/
         Plans/
         Modules/<module-id>/<version>/  # legacy data-only adapter profiles
+        Procedures/<procedure-id>/<version>/
         Results/<run-id>/
         Cache/GeneratedPacks/
         Logs/
@@ -100,4 +103,46 @@ See [INTEGRATION_MODEL.md](INTEGRATION_MODEL.md) for the capability layers, trus
 
 These guardrails reduce benchmark-induced contention but cannot guarantee that Minecraft, third-party mods, drivers, or the operating system cannot crash.
 
-\n## Import Plan and Procedure architecture\n\nThe new model has three distinct layers:\n\n1. **Import Plan** — declarative candidate configurations and an ordered list of Procedure/workload invocations. Candidates may be Prism/Fabric client or server instances, Horizon client/server runtimes, or Calcite servers. Each step chooses a candidate subset, repetitions, warm-ups, and fixture-reset behavior.\n2. **Procedure package** — versioned `procedure.json` with typed actions, compatible runtime targets, required host capabilities, and optional SHA-256-pinned world fixture archives. Import packages into `Data/Procedures/<id>/<version>/`.\n3. **Benchmark Runtime** — application-owned scheduler and reviewed adapters. The scheduler compiles a deterministic sequential execution list; adapters own launch/readiness, in-game interaction, workload execution, measurement collection, validity checks, and graceful cleanup.\n\n### Import Plan compilation\n\n- Procedure ID and version are resolved exactly; no floating package version is selected.\n- Workload runtime compatibility is checked against each selected candidate. An empty candidate list means all candidates; explicit IDs enable per-test selection.\n- Warm-ups and measured repetitions are expanded before execution. `paired-randomized` shuffles candidate order inside each repetition block using a recorded seed; `candidate-major` groups work by candidate. Procedure steps are chained in declared order.\n- Current safe limits are 64 candidates, 100 plan steps, 100 measured repetitions, 20 warm-ups, and 50,000 expanded invocations. Execution concurrency remains one.\n- Validation and schedule compilation are not execution. Missing action capabilities make a plan non-runnable and must be shown before any run can begin.\n\n### Procedure package trust model\n\n- Accepted files are `procedure.json`, optional root-level README/LICENSE text, and fixture archives declared as `fixtures/<fixture-id>.zip` or `.mcworld`.\n- The importer validates the manifest, supported action vocabulary, runtime targets, capability IDs, fixture metadata, per-file SHA-256, archive paths, entry count, and compressed/expanded size limits.\n- Imported procedures are data only. They cannot add a new adapter, executable, game mod JAR, DLL, native library, script, free-form chat command, or shell command.\n- New behavior requires a reviewed host adapter/capability implementation. Importing AI-generated procedure data does not grant it operating-system or Minecraft process access.\n\nSee [Import Plan authoring](IMPORT_PLANS.md), [Procedure packages](PROCEDURES.md), and the [workload matrix](WORKLOAD_MATRIX.md).\n
+
+## Import Plan and Procedure architecture
+
+The new model has three distinct layers:
+
+1. **Import Plan** — declarative candidate configurations and an ordered list of Procedure/workload invocations. Candidates may be Prism/Fabric client or server instances, Horizon client/server runtimes, or Calcite servers. Each step chooses a candidate subset, repetitions, warm-ups, and fixture-reset behavior.
+2. **Procedure package** — versioned `procedure.json` with typed actions, compatible runtime targets, required host capabilities, and optional SHA-256-pinned world fixture archives. Import packages into `Data/Procedures/<id>/<version>/`.
+3. **Benchmark Runtime** — application-owned scheduler and reviewed adapters. The scheduler compiles a deterministic sequential execution list; adapters own launch/readiness, in-game interaction, workload execution, measurement collection, validity checks, and graceful cleanup.
+
+### Import Plan compilation
+
+- Procedure ID and version are resolved exactly; no floating package version is selected.
+- Workload runtime compatibility is checked against each selected candidate. An empty candidate list means all candidates; explicit IDs enable per-test selection.
+- Warm-ups and measured repetitions are expanded before execution. `paired-randomized` shuffles candidate order inside each repetition block using a recorded seed; `candidate-major` groups work by candidate. Procedure steps are chained in declared order.
+- Current safe limits are 64 candidates, 100 plan steps, 100 measured repetitions, 20 warm-ups, and 50,000 expanded invocations. Execution concurrency remains one.
+- Validation and schedule compilation are not execution. Missing action capabilities make a plan non-runnable and must be shown before any run can begin.
+
+### Procedure package trust model
+
+- Accepted files are `procedure.json`, optional root-level README/LICENSE text, and fixture archives declared as `fixtures/<fixture-id>.zip` or `.mcworld`.
+- The importer validates the manifest, supported action vocabulary, runtime targets, capability IDs, fixture metadata, per-file SHA-256, archive paths, entry count, and compressed/expanded size limits.
+- Imported procedures are data only. They cannot add a new adapter, executable, game mod JAR, DLL, native library, script, free-form chat command, or shell command.
+- New behavior requires a reviewed host adapter/capability implementation. Importing AI-generated procedure data does not grant it operating-system or Minecraft process access.
+
+See [Import Plan authoring](IMPORT_PLANS.md), [Procedure packages](PROCEDURES.md), and the [workload matrix](WORKLOAD_MATRIX.md).
+
+
+## Hybrid adapter execution model
+
+The chosen model is hybrid: MCBench owns generic orchestration, while dedicated integrations implement runtime-specific control, workload execution, and measurement collection. Procedure packages remain declarative data plus hashed fixtures and cannot register code.
+
+The host contracts live in `IntegrationContracts.cs`:
+
+- `IBenchmarkRuntimeAdapter` opens one runtime session for a selected candidate.
+- `IBenchmarkRuntimeSession` handles reset, typed in-runtime actions, process identity, and graceful stop.
+- `IWorkloadEngine` runs a benchmark suite such as MineBench or a server workload through an active runtime session.
+- `IMeasurementProvider` captures a named data source such as PresentMon, JFR, Spark, or network counters.
+
+`BenchmarkAdapterRegistry` registers only host-provided implementations and prevents multiple integrations from claiming the same runtime/action route. Runtime-specific capability requirements are added during Import Plan validation, so a candidate cannot appear runnable merely because its Procedure action names are recognized.
+
+`ProcedureExecutionCoordinator` preflights every selected candidate/action before starting, compiles and executes the deterministic schedule sequentially, applies the run time budget, asks the runtime session to reset between observations when requested, routes actions to the correct engine/provider/runtime adapter, verifies artifact paths and SHA-256 values, and persists per-execution JSON plus a measured-metrics CSV. A session must confirm graceful shutdown before the next candidate is started.
+
+**No runtime adapter, workload engine, or measurement provider is registered in this build yet.** The coordinator is therefore an implemented host-side execution path, not evidence that MineBench, the Fabric bridge, PresentMon, Horizon, Calcite, or network workloads already run. The next milestone is an end-to-end first-party client adapter slice.

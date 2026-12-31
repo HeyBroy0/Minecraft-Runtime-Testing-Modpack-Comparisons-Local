@@ -47,3 +47,18 @@ Import Plan validation and scheduling do not yet provision v1 candidate mod list
 ## Example
 
 See [plans/import-plan-rendering-example.yaml](../plans/import-plan-rendering-example.yaml). Import the matching Procedure package first; the example is not expected to validate until that exact package version is installed.
+
+## Runtime adapter preflight and execution
+
+Each candidate runtime must have a separately registered runtime adapter: Prism/Fabric client, Prism/Fabric server, Horizon client, Horizon server, or Calcite server. Import Plan validation adds the selected runtime's capability requirement automatically; package authors do not need to duplicate it in every Procedure manifest.
+
+After structural validation, the execution preflight checks that every selected candidate has a runtime adapter and that each action has exactly one registered route:
+- runtime actions are owned by the selected runtime adapter;
+- `run-*` actions are owned by a compatible workload engine;
+- measurement actions are owned by a measurement provider.
+
+The host coordinator then runs the compiled schedule sequentially, applies reset/warm-up/measured ordering, enforces the plan time budget, and requires graceful shutdown between candidate executions. It verifies every adapter artifact is within the execution directory and records its SHA-256.
+
+Measurement providers are declared at workload scope in the Procedure, rather than as serial actions. The coordinator starts them immediately before the first `run-*` workload-engine action and stops them after the last. Thus PresentMon can measure the MineBench scene itself, not an unrelated later interval. Warm-up repetitions do not start measurement sessions. Provider metrics are tagged separately from workload-engine metrics in the measured `metrics.csv`; raw provider outputs remain linked from per-execution JSON.
+
+The current application build has the contracts, coordinator, and guarded Run Import Plan UI action but registers **zero** runtime adapters, workload engines, and measurement providers. Consequently, no Import Plan is runnable yet and the Run button remains disabled. This status is surfaced by preflight; importing a Procedure cannot change it.

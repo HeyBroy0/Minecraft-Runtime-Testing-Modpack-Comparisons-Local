@@ -95,4 +95,36 @@ These measures reduce MCBench-induced resource contention but cannot guarantee t
 
 The earlier process-observation commit passed Windows Actions restore, build and portable publish. The latest repository provisioning changes are being validated by Windows Actions. Actual Prism CLI import, Minecraft startup, WMI detection and graceful-close behavior still require interactive Windows smoke testing.
 
-\n## 2026-12-30 follow-up — Import Plans and Procedures\n\nA feature branch, `work/import-plans-procedures`, introduces the next architecture slice:\n\n- `mcbench/import-plan/v1` models plan metadata, target version, up to 64 candidates, per-candidate runtime/mod configuration, ordered Procedure invocations, candidate subsets, warm-up/measured repetitions, ordering seed, time budget, and result formats.\n- `mcbench-procedure/v1` models versioned workloads, runtime targets, declared capability requirements, typed actions, and optional hashed world fixtures.\n- `ProcedureRegistry` imports data-only ZIP packages, rejects unknown files / unsafe paths / symlinks / unsupported actions / unknown capabilities, verifies fixture SHA-256, stages installation, and keeps versions immutable.\n- `ProcedureCapabilityCatalog` distinguishes host capabilities that are implemented from those still planned. A valid plan with missing capabilities is explicitly non-runnable.\n- `ImportPlanService` validates references and runtime compatibility. `ImportPlanCompiler` expands steps into a deterministic sequential schedule with warm-up and paired-randomized or candidate-major ordering.\n- The WPF UI imports Procedure packages, loads or selects Import Plans, validates them, and previews the compiled schedule. The old process-observation plan remains a legacy path.\n\nThe initial workload catalog maps all requested areas: MineBench static/terrain/entity rendering; Fabric server chunk generation/entity AI/block entities/redstone; Horizon multiplayer and chunk delivery; Calcite server work; and packet-bandwidth measurements for PulseNet comparisons. This catalog is roadmap metadata only; it does not claim those runtime adapters exist.\n\n**Not yet implemented:** executing the new compiled schedule, provisioning the new candidate model, MineBench/PresentMon lifecycle, fixture interaction/camera controls, first-party Fabric server control mod/harness, Horizon and Calcite process adapters, network clients and packet counters, and cross-workload result analysis. Do not label any of those workloads as executable until an end-to-end test produces validated raw artifacts.\n
+
+## 2026-12-30 follow-up — Import Plans and Procedures
+
+The Import Plan / Procedure slice is on `work/safe-benchmark-runner`:
+
+- `mcbench/import-plan/v1` models plan metadata, target version, up to 64 candidates, per-candidate runtime/mod configuration, ordered Procedure invocations, candidate subsets, warm-up/measured repetitions, ordering seed, time budget, and result formats.
+- `mcbench-procedure/v1` models versioned workloads, runtime targets, declared capability requirements, typed actions, and optional hashed world fixtures.
+- `ProcedureRegistry` imports data-only ZIP packages, rejects unknown files / unsafe paths / symlinks / unsupported actions / unknown capabilities, verifies fixture SHA-256, stages installation, and keeps versions immutable.
+- `ProcedureCapabilityCatalog` distinguishes host capabilities that are implemented from those still planned. A valid plan with missing capabilities is explicitly non-runnable.
+- `ImportPlanService` validates references and runtime compatibility. `ImportPlanCompiler` expands steps into a deterministic sequential schedule with warm-up and paired-randomized or candidate-major ordering.
+- The WPF UI imports Procedure packages, loads or selects Import Plans, validates them, and previews the compiled schedule. The old process-observation plan remains a legacy path.
+
+The initial workload catalog maps all requested areas: MineBench static/terrain/entity rendering; Fabric server chunk generation/entity AI/block entities/redstone; Horizon multiplayer and chunk delivery; Calcite server work; and packet-bandwidth measurements for PulseNet comparisons. This catalog is roadmap metadata only; it does not claim those runtime adapters exist.
+
+**Not yet implemented:** executing the new compiled schedule, provisioning the new candidate model, MineBench/PresentMon lifecycle, fixture interaction/camera controls, first-party Fabric server control mod/harness, Horizon and Calcite process adapters, network clients and packet counters, and cross-workload result analysis. Do not label any of those workloads as executable until an end-to-end test produces validated raw artifacts.
+
+
+## 2026-12-30 follow-up — hybrid adapter host
+
+The agreed design is now recorded in [INTEGRATION_MODEL.md](INTEGRATION_MODEL.md) and [ADAPTER_DEVELOPMENT.md](ADAPTER_DEVELOPMENT.md): MCBench owns experiment orchestration and result integrity; runtime adapters own launch/control; workload engines own benchmark execution; measurement providers own telemetry; Procedures remain declarative workload/fixture packages. External executable adapters are a separate future package type, never part of Procedure ZIPs.
+
+Implemented on `work/safe-benchmark-runner`:
+
+- Host contracts: `IBenchmarkRuntimeAdapter`, `IBenchmarkRuntimeSession`, `IWorkloadEngine`, `IMeasurementProvider`, and `IMeasurementSession`. Measurement providers are started/stopped around the workload-engine action span, not run sequentially as workload actions.
+- `BenchmarkAdapterRegistry` enforces unique runtime/action routing and separates workload-engine actions from measurement actions.
+- `ProcedureExecutionCoordinator` performs an integration preflight, invokes the compiled schedule sequentially, applies reset hooks, routes actions, enforces the whole-plan budget, requires graceful shutdown, verifies artifact paths/hashes, and writes raw `result.json` / `execution.json` plus measured `metrics.csv`.
+- Import Plan validation now requires a runtime capability for each selected candidate, in addition to each Procedure action's required capability.
+- The WPF UI reports registered adapter/engine/provider counts, lists missing integration routes, and has a guarded Run Import Plan action that remains disabled until preflight passes.
+- Procedure installation now verifies the stored manifest SHA-256 sidecar as well as every fixture hash. The source ZIP hash is retained as provenance, not treated as publisher authentication.
+
+**Not implemented yet:** this build intentionally registers zero runtime adapters, zero workload engines, and zero measurement providers. Therefore the new coordinator has no runnable Minecraft integrations to dispatch. The legacy process-observation runner remains available separately. The next implementation slice should be a single end-to-end Prism/Fabric client adapter with the MineBench workload engine and PresentMon provider, followed by repeatable fixture controls and then server/runtime adapters.
+
+The prior Windows Actions run for commit `4aa69567e8eee1314c83f1e7f2311785f42ed425` completed restore, build, and portable x64 publish successfully. The current host-contract/coordinator changes require a fresh CI run; do not infer that they compile until that run completes.

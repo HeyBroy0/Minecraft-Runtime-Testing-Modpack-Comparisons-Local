@@ -25,6 +25,8 @@ public partial class MainWindow : Window
     private readonly ProcedureRegistry _procedures;
     private readonly ImportPlanService _importPlanService;
     private readonly ImportPlanCompiler _importPlanCompiler;
+    private readonly BenchmarkAdapterRegistry _adapterRegistry;
+    private readonly ProcedureExecutionCoordinator _procedureExecutionCoordinator;
 
     private string? _selectedPlanPath;
     private BenchmarkPlan? _selectedPlan;
@@ -65,6 +67,9 @@ public partial class MainWindow : Window
         _procedures = new ProcedureRegistry(_paths);
         _importPlanService = new ImportPlanService(_procedures);
         _importPlanCompiler = new ImportPlanCompiler(_procedures);
+        _adapterRegistry = new BenchmarkAdapterRegistry();
+        _procedureExecutionCoordinator = new ProcedureExecutionCoordinator(
+            _importPlanService, _importPlanCompiler, _procedures, _adapterRegistry, _paths);
         _benchmarkUiTimer.Tick += (_, _) => UpdateBenchmarkUi();
         Loaded += MainWindow_Loaded;
     }
@@ -140,7 +145,9 @@ public partial class MainWindow : Window
         var runnable = procedures.Count(p => p.IsRunnable);
         ProcedureStatusText.Text = procedures.Count == 0
             ? "No Procedure packages installed. Import an AI-created Procedure ZIP to add workload definitions and fixture data."
-            : $"Installed Procedure packages: {procedures.Count}; currently runnable: {runnable}. Missing host adapters are shown during Import Plan validation.";
+            : $"Installed Procedure packages: {procedures.Count}; {runnable} have all declared capabilities marked implemented. Runtime/action routes are checked separately.";
+        AdapterStatusText.Text = _adapterRegistry.Summary +
+            " No runtime integrations are registered in this build; Import Plans remain non-runnable until their required adapters are implemented and registered.";
     }
 
     private void SetSelectedImportPlan(string path, ImportPlanValidationResult result)
@@ -151,15 +158,19 @@ public partial class MainWindow : Window
             _selectedImportPlan = null;
             ImportPlanSelectionText.Text = "No valid Import Plan selected.";
             PreviewImportPlanButton.IsEnabled = false;
+            RunImportPlanButton.IsEnabled = false;
             return;
         }
 
         _selectedImportPlanPath = path;
         _selectedImportPlan = result.Plan;
         PreviewImportPlanButton.IsEnabled = true;
-        ImportPlanSelectionText.Text = result.IsRunnable
-            ? $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; required capabilities are available."
-            : $"Selected: {Path.GetFileName(path)} — valid; {result.ScheduledExecutions:N0} scheduled executions; {result.MissingCapabilities.Count} required capabilities are not implemented.";
+        var preflight = _procedureExecutionCoordinator.Preflight(result.Plan);
+        RunImportPlanButton.IsEnabled = preflight.IsRunnable && _runCancellation is null;
+        ImportPlanSelectionText.Text = preflight.IsRunnable
+            ? $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; all required integrations are available."
+            : $"Selected: {Path.GetFileName(path)} — structurally valid; {result.ScheduledExecutions:N0} scheduled executions; " +
+              $"{result.MissingCapabilities.Count} missing capabilities; {preflight.MissingAdapters.Count} missing adapter/action registrations.";
     }
 
     private void ValidateImportPlan_Click(object sender, RoutedEventArgs e)
@@ -184,21 +195,24 @@ public partial class MainWindow : Window
         {
             result.IsValid ? "Import Plan structure validated." : "Import Plan validation failed."
         };
+        ImportPlanExecutionPreflightResult? preflight = null;
         if (result.Plan is not null)
         {
+            preflight = _procedureExecutionCoordinator.Preflight(result.Plan);
             lines.Add($"Plan: {result.Plan.Plan.Name}");
             lines.Add($"Candidates: {result.Plan.Candidates.Count}");
             lines.Add($"Procedure steps: {result.Plan.Steps.Count}");
             lines.Add($"Scheduled executions including warm-ups: {result.ScheduledExecutions:N0}");
-            lines.Add(result.IsRunnable
-                ? "All required capabilities are currently available."
-                : "This plan is not executable in this app build. Importing a procedure does not install its required execution adapters.");
+            lines.Add(preflight!.IsRunnable
+                ? "All required capabilities and adapter routes are available."
+                : "This plan is not executable in this app build. Importing a Procedure adds data and fixtures, not runtime adapters, workload engines, or measurement providers.");
+            lines.AddRange(preflight.MissingAdapters.Select(item => $"MISSING INTEGRATION: {item}"));
         }
         lines.AddRange(result.Errors.Select(error => $"ERROR: {error}"));
         lines.AddRange(result.Warnings.Select(warning => $"NOTE: {warning}"));
         MessageBox.Show(this, string.Join(Environment.NewLine, lines),
             "Import Plan validation", MessageBoxButton.OK,
-            result.IsRunnable ? MessageBoxImage.Information :
+            preflight?.IsRunnable == true ? MessageBoxImage.Information :
             result.IsValid ? MessageBoxImage.Warning : MessageBoxImage.Error);
     }
 
@@ -254,6 +268,7 @@ public partial class MainWindow : Window
         _runCancellation = new CancellationTokenSource();
         CancelBenchmarkButton.IsEnabled = true;
         PreviewImportPlanButton.IsEnabled = false;
+        RunImportPlanButton.IsEnabled = false;
         try
         {
             AddActivity("Fetching commit-pinned Import Plan.");
@@ -285,7 +300,115 @@ public partial class MainWindow : Window
             _runCancellation.Dispose();
             _runCancellation = null;
             CancelBenchmarkButton.IsEnabled = false;
-            PreviewImportPlanButton.IsEnabled = _selectedImportPlan is not null;
+            if (_selectedImportPlanPath is not null && File.Exists(_selectedImportPlanPath))
+            {
+                var refreshed = _importPlanService.LoadAndValidate(_selectedImportPlanPath);
+                SetSelectedImportPlan(_selectedImportPlanPath, refreshed);
+            }
+            else
+            {
+                PreviewImportPlanButton.IsEnabled = _selectedImportPlan is not null;
+                RunImportPlanButton.IsEnabled = false;
+            }
+        }
+    }
+
+    private async void RunImportPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (_runCancellation is not null || _selectedImportPlanPath is null)
+            return;
+
+        var validation = _importPlanService.LoadAndValidate(_selectedImportPlanPath);
+        SetSelectedImportPlan(_selectedImportPlanPath, validation);
+        if (!validation.IsValid || validation.Plan is null)
+        {
+            MessageBox.Show(this, "The selected Import Plan is no longer valid. Validate it again after fixing the reported errors.",
+                "Cannot run Import Plan", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var preflight = _procedureExecutionCoordinator.Preflight(validation.Plan);
+        if (!preflight.IsRunnable)
+        {
+            var missing = preflight.Validation.MissingCapabilities
+                .Concat(preflight.MissingAdapters)
+                .Distinct(StringComparer.Ordinal);
+            MessageBox.Show(this,
+                "This Import Plan is not executable in this app build. No actions were started.\n\n" +
+                string.Join(Environment.NewLine, missing),
+                "Required integrations are missing", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var warmups = validation.Plan.Steps.Sum(step =>
+            (step.CandidateIds.Count == 0 ? validation.Plan.Candidates.Count : step.CandidateIds.Count) *
+            step.WarmupRepetitions);
+        var measured = validation.ScheduledExecutions - warmups;
+        var confirmation = MessageBox.Show(this,
+            $"Run '{validation.Plan.Plan.Name}'?\n\n" +
+            $"Scheduled executions: {validation.ScheduledExecutions:N0}\n" +
+            $"Warm-ups: {warmups:N0}; measured: {measured:N0}\n" +
+            $"Execution order: {validation.Plan.Execution.Order}\n" +
+            $"Maximum duration: {validation.Plan.Execution.MaximumDurationMinutes} minutes\n\n" +
+            "This will launch the selected runtime adapters sequentially and write results under Data/Results.",
+            "Confirm Import Plan run", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (confirmation != MessageBoxResult.OK)
+            return;
+
+        _runCancellation = new CancellationTokenSource();
+        RunImportPlanButton.IsEnabled = false;
+        PreviewImportPlanButton.IsEnabled = false;
+        CancelBenchmarkButton.IsEnabled = true;
+        AddActivity($"Import Plan '{validation.Plan.Plan.Name}' started; {validation.ScheduledExecutions:N0} scheduled executions.");
+
+        try
+        {
+            var progress = new Progress<string>(AddActivity);
+            var report = await _procedureExecutionCoordinator.RunAsync(
+                validation.Plan,
+                progress,
+                _runCancellation.Token);
+
+            var summary =
+                $"Status: {report.Status}\n" +
+                $"Execution records: {report.Executions.Count}\n" +
+                $"Results: {report.ResultsDirectory}";
+            if (report.Warnings.Count > 0)
+                summary += "\n\nWarnings:\n" + string.Join("\n", report.Warnings);
+
+            AddActivity($"Import Plan {report.Status}; {report.Executions.Count} execution records saved.");
+            MessageBox.Show(this, summary, "Import Plan finished",
+                MessageBoxButton.OK,
+                report.Status == "completed" ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Import Plan execution failed before result creation: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Import Plan failed",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _runCancellation.Dispose();
+            _runCancellation = null;
+            CancelBenchmarkButton.IsEnabled = false;
+
+            if (_selectedImportPlanPath is not null && File.Exists(_selectedImportPlanPath))
+            {
+                var refreshed = _importPlanService.LoadAndValidate(_selectedImportPlanPath);
+                SetSelectedImportPlan(_selectedImportPlanPath, refreshed);
+            }
+            else
+            {
+                RunImportPlanButton.IsEnabled = false;
+            }
+
+            UpdateRunAvailability();
+            if (_closeAfterRun)
+            {
+                _closeAfterRun = false;
+                Close();
+            }
         }
     }
 
@@ -319,10 +442,17 @@ public partial class MainWindow : Window
                           $"Order: {validation.Plan.Execution.Order}; seed: {validation.Plan.Execution.RandomSeed}\n\n" +
                           string.Join(Environment.NewLine, summary) +
                           "\n\nFirst scheduled executions:\n" + string.Join(Environment.NewLine, sample);
-            if (!validation.IsRunnable)
-                message += "\n\nNOT RUNNABLE: required adapters are not implemented. This is a schedule preview, not a benchmark run.";
+            var preflight = _procedureExecutionCoordinator.Preflight(validation.Plan);
+            if (!preflight.IsRunnable)
+            {
+                message += "\n\nNOT RUNNABLE: no benchmark was started.";
+                var missing = validation.MissingCapabilities
+                    .Concat(preflight.MissingAdapters)
+                    .Distinct(StringComparer.Ordinal);
+                message += "\n" + string.Join("\n", missing);
+            }
             MessageBox.Show(this, message, "Import Plan schedule preview",
-                MessageBoxButton.OK, validation.IsRunnable ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                MessageBoxButton.OK, preflight.IsRunnable ? MessageBoxImage.Information : MessageBoxImage.Warning);
             AddActivity($"Compiled Import Plan schedule preview: {compiled.Executions.Count:N0} executions; no Minecraft process was started.");
         }
         catch (Exception ex)

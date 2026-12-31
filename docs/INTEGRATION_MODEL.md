@@ -112,7 +112,7 @@ This is an architectural example, **not a currently accepted plan schema**. Ever
 
 The local WPF app is the Windows desktop orchestrator. Today it provisions pinned Fabric instances through Prism, stores plans/results, and performs a bounded process observation. Its current module importer is data-only and supports only the process observer adapter. MineBench, PresentMon, camera control, fixture actions, and structured client benchmark import are still integration work.
 
-The next meaningful extension is not adding arbitrary module ZIP execution. It is adding stable contracts for fixture-aware client workload execution, telemetry providers, lifecycle orchestration, and result validation.
+The host-side contracts and sequential coordinator are now implemented. The next integration milestone is the first end-to-end Prism/Fabric client runtime adapter, followed by a MineBench workload engine and PresentMon measurement provider; arbitrary module ZIP execution remains out of scope.
 
 ### Dedicated-server harness repository
 
@@ -141,6 +141,23 @@ As of this checkpoint:
 - Arbitrary command/script import: deliberately unsupported.
 - Workload fixture runbooks and descriptive manifests: documented; not yet executed by the desktop app.
 - Dedicated-server workloads and paired analysis: implemented in the separate repository, with the stated counter/measurement caveats.
-- MineBench / PresentMon client lifecycle, fixture input/camera automation, and real Minecraft network client driver: not implemented in the local app.
+- Host adapter contracts, registry, integration preflight, sequential Procedure coordinator, and artifact verification: implemented.
+- Actual Prism/Fabric, MineBench, PresentMon, Fabric server, Horizon, Calcite, and network adapters/providers: not implemented or registered in the local app.
 
-\n## Current Import Plan / Procedure implementation slice\n\nThe local desktop feature branch adds the `mcbench/import-plan/v1` and `mcbench-procedure/v1` models, JSON schemas, a strict Procedure ZIP importer, capability inventory, Import Plan validator, deterministic schedule compiler, and UI for package import / plan validation / schedule preview. The package importer only installs data and fixture archives. The schedule compiler does not launch Minecraft.\n\nThe requested integration roadmap is tracked in [WORKLOAD_MATRIX.md](WORKLOAD_MATRIX.md). Client rendering, the first-party Fabric server harness, Horizon/Calcite runtime adapters, fixture interactions, PresentMon, Spark/JFR collection, and real network traffic tests remain adapter work. An Import Plan that references those planned capabilities is validatable but must not be presented as runnable.\n
+
+## Current Import Plan / Procedure implementation slice
+
+The local desktop feature branch adds the `mcbench/import-plan/v1` and `mcbench-procedure/v1` models, JSON schemas, a strict Procedure ZIP importer, capability inventory, Import Plan validator, deterministic schedule compiler, and UI for package import / plan validation / schedule preview. The package importer only installs data and fixture archives. The schedule compiler does not launch Minecraft.
+
+The requested integration roadmap is tracked in [WORKLOAD_MATRIX.md](WORKLOAD_MATRIX.md). Client rendering, the first-party Fabric server harness, Horizon/Calcite runtime adapters, fixture interactions, PresentMon, Spark/JFR collection, and real network traffic tests remain adapter work. An Import Plan that references those planned capabilities is validatable but must not be presented as runnable.
+
+
+## Agreed hybrid design and current host implementation
+
+The architecture decision is to make MCBench the stable orchestration host while keeping runtime control, workload engines, and measurement providers as independent implementations. Procedures describe the work and fixtures; they must not contain the implementation. This allows a Procedure to survive replacement of an external measurement tool or a change to the Minecraft control bridge.
+
+The local app now contains typed interfaces for runtime adapters/sessions, workload engines, and measurement-provider sessions; an adapter registry with one-owner routing; and a sequential Procedure execution coordinator. Providers are declared at workload scope and run concurrently around the `run-*` workload-engine action span. The coordinator preflights all selected candidates and action routes, applies the Import Plan time budget, resets the runtime between executions when requested, routes actions by type, verifies adapter artifacts remain in the execution directory, hashes artifacts, records warm-up/measured status, and writes `result.json` plus `metrics.csv`. Graceful stop confirmation is required before the next candidate starts.
+
+The registry is intentionally empty in the current build. No game/runtime integration has been implemented just by adding these interfaces. The UI reports zero registered adapters/engines/providers and a structurally valid plan remains non-runnable until the relevant capability is implemented, registered, and verified.
+
+See [ADAPTER_DEVELOPMENT.md](ADAPTER_DEVELOPMENT.md) for the development contract, first-party Fabric Control Bridge design, and the later-phase external Adapter Package isolation model.

@@ -56,7 +56,8 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                 {
                     var manifestPath = Path.Combine(versionDirectory, "procedure.json");
                     var hashPath = Path.Combine(versionDirectory, "package.sha256");
-                    if (!IsRegularFile(manifestPath) || !IsRegularFile(hashPath))
+                    var manifestHashPath = Path.Combine(versionDirectory, "procedure.json.sha256");
+                    if (!IsRegularFile(manifestPath) || !IsRegularFile(hashPath) || !IsRegularFile(manifestHashPath))
                         continue;
 
                     var manifestInfo = new FileInfo(manifestPath);
@@ -72,7 +73,11 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                         continue;
 
                     var packageHash = File.ReadAllText(hashPath).Trim();
-                    if (!Sha256Pattern.IsMatch(packageHash) || !VerifyInstalledFixtures(manifest, versionDirectory))
+                    var manifestHash = File.ReadAllText(manifestHashPath).Trim();
+                    if (!Sha256Pattern.IsMatch(packageHash) ||
+                        !Sha256Pattern.IsMatch(manifestHash) ||
+                        !string.Equals(ComputeFileSha256(manifestPath), manifestHash, StringComparison.OrdinalIgnoreCase) ||
+                        !VerifyInstalledFixtures(manifest, versionDirectory))
                         continue;
 
                     var required = manifest.Workloads.SelectMany(w => w.RequiredCapabilities)
@@ -212,6 +217,12 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                 packageHash + Environment.NewLine,
                 new UTF8Encoding(false));
 
+            var manifestHash = ComputeFileSha256(Path.Combine(stagingDirectory, "procedure.json"));
+            File.WriteAllText(
+                Path.Combine(stagingDirectory, "procedure.json.sha256"),
+                manifestHash + Environment.NewLine,
+                new UTF8Encoding(false));
+
             var installParent = Path.GetDirectoryName(finalDirectory)!;
             Directory.CreateDirectory(installParent);
             if (IsReparsePoint(installParent))
@@ -320,6 +331,70 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                     }
                 }
 
+                if (workload.Measurements is null)
+                {
+                    error = $"Workload '{workload.Id}' has a null measurements list.";
+                    return false;
+                }
+                if (workload.Measurements.Count > 8)
+                {
+                    error = $"Workload '{workload.Id}' may declare at most 8 measurement providers.";
+                    return false;
+                }
+
+                var measurementKeys = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var measurement in workload.Measurements)
+                {
+                    if (measurement is null ||
+                        string.IsNullOrWhiteSpace(measurement.Provider) ||
+                        !ProcedureCapabilityCatalog.TryGetMeasurementProviderCapability(
+                            measurement.Provider, out var providerCapability))
+                    {
+                        error = $"Workload '{workload.Id}' declares unknown measurement provider '{measurement.Provider}'.";
+                        return false;
+                    }
+                    if (!IsSlug(measurement.Profile))
+                    {
+                        error = $"Workload '{workload.Id}' provider '{measurement.Provider}' must declare a named profile ID.";
+                        return false;
+                    }
+                    if (!measurementKeys.Add($"{measurement.Provider}/{measurement.Profile}"))
+                    {
+                        error = $"Workload '{workload.Id}' repeats measurement provider/profile '{measurement.Provider}/{measurement.Profile}'.";
+                        return false;
+                    }
+                    if (measurement.Provider == "network-traffic")
+                    {
+                        if (measurement.Topology is not ("loopback" or "lan") ||
+                            !InRange(measurement.DurationSeconds, 5, 600))
+                        {
+                            error = $"Workload '{workload.Id}' network-traffic measurement requires topology (loopback or lan) and durationSeconds (5-600).";
+                            return false;
+                        }
+                        if (!workload.Actions.Any(action => action.Action == "orchestrate-network-clients"))
+                        {
+                            error = $"Workload '{workload.Id}' network-traffic measurement requires an orchestrate-network-clients action.";
+                            return false;
+                        }
+                    }
+                    else if (measurement.Topology is not null || measurement.DurationSeconds is not null)
+                    {
+                        error = $"Workload '{workload.Id}' provider '{measurement.Provider}' does not accept topology or durationSeconds options.";
+                        return false;
+                    }
+                    if (!requiredCapabilities.Contains(providerCapability))
+                    {
+                        error = $"Workload '{workload.Id}' must list capability '{providerCapability}' because it declares measurement provider '{measurement.Provider}'.";
+                        return false;
+                    }
+                }
+                if (workload.Measurements.Count > 0 &&
+                    !workload.Actions.Any(action => action.Action.StartsWith("run-", StringComparison.Ordinal)))
+                {
+                    error = $"Workload '{workload.Id}' declares measurements but has no run-* workload-engine action to define the measurement window.";
+                    return false;
+                }
+
                 var actionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var action in workload.Actions)
                 {
@@ -396,9 +471,6 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                 if (!IsSlug(action.SuiteId))
                     error = "suiteId must be a named MineBench suite ID.";
                 break;
-            case "capture-presentmon":
-            case "capture-jfr":
-            case "collect-spark":
                 if (!IsSlug(action.Profile))
                     error = "profile must be a named, preconfigured collector profile.";
                 if (action.Action != "collect-spark" && !InRange(action.DurationSeconds, 1, 600))
@@ -413,17 +485,11 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                 if (action.DurationSeconds is not null && !InRange(action.DurationSeconds, 1, 3600))
                     error = "durationSeconds must be between 1 and 3600 when supplied.";
                 break;
-            case "measure-network-traffic":
-                if (action.Topology is not ("loopback" or "lan") ||
-                    !InRange(action.DurationSeconds, 5, 600) ||
-                    !InRange(action.ConcurrentClients, 1, 128) ||
-                    !InRange(action.PayloadBytes, 64, 1048576))
-                    error = "topology, durationSeconds (5-600), concurrentClients (1-128), and payloadBytes (64-1048576) are required.";
-                break;
             case "orchestrate-network-clients":
                 if (!InRange(action.ConcurrentClients, 1, 128) ||
-                    !InRange(action.DurationSeconds, 5, 600))
-                    error = "concurrentClients (1-128) and durationSeconds (5-600) are required.";
+                    !InRange(action.DurationSeconds, 5, 600) ||
+                    !InRange(action.PayloadBytes, 64, 1048576))
+                    error = "concurrentClients (1-128), durationSeconds (5-600), and payloadBytes (64-1048576) are required.";
                 break;
             default:
                 error = $"unsupported action '{action.Action}'.";
@@ -439,7 +505,7 @@ public sealed class ProcedureRegistry(PortablePaths paths)
         action.Z is >= -30000000 and <= 30000000;
 
     private static bool InRange(int? value, int minimum, int maximum) =>
-        value is >= 0 && value >= minimum && value <= maximum;
+        value.HasValue && value.Value >= minimum && value.Value <= maximum;
 
     private static bool IsResourceId(string? value) => value is not null && ResourceIdPattern.IsMatch(value);
     private static bool IsSlug(string? value) => value is not null && SlugPattern.IsMatch(value);

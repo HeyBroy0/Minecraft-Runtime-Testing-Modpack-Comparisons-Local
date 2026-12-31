@@ -1,0 +1,84 @@
+using MCBench.Models;
+
+namespace MCBench.Services;
+
+/// <summary>
+/// Owns one target runtime's process/session lifecycle and typed in-runtime controls.
+/// Implementations must start only the selected candidate, enforce readiness/timeout rules,
+/// and stop gracefully; they must never forcibly terminate Minecraft or a server process.
+/// </summary>
+public interface IBenchmarkRuntimeAdapter
+{
+    string Id { get; }
+    string Version { get; }
+    IReadOnlyCollection<string> RuntimeTargets { get; }
+    IReadOnlyCollection<string> SupportedActions { get; }
+
+    Task<IBenchmarkRuntimeSession> StartAsync(
+        RuntimeAdapterStartContext context,
+        CancellationToken cancellationToken);
+}
+
+public interface IBenchmarkRuntimeSession : IAsyncDisposable
+{
+    int? ProcessId { get; }
+
+    Task ResetBeforeExecutionAsync(
+        ProcedureWorkload workload,
+        ScheduledProcedureExecution schedule,
+        ProcedureActionExecutionContext context,
+        CancellationToken cancellationToken);
+
+    Task<ProcedureActionResult> ExecuteActionAsync(
+        ProcedureAction action,
+        ProcedureActionExecutionContext context,
+        CancellationToken cancellationToken);
+
+    Task<AdapterStopResult> StopAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Runs a benchmark engine such as MineBench or a server scenario harness. It is separate from
+/// the runtime adapter: the engine defines and performs a workload, while the runtime adapter
+/// owns the Minecraft/Horizon/Calcite session.
+/// </summary>
+public interface IWorkloadEngine
+{
+    string Id { get; }
+    string Version { get; }
+    IReadOnlyCollection<string> RuntimeTargets { get; }
+    IReadOnlyCollection<string> SupportedActions { get; }
+
+    Task<ProcedureActionResult> ExecuteAsync(
+        ProcedureAction action,
+        ProcedureActionExecutionContext context,
+        IBenchmarkRuntimeSession runtimeSession,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Collects measurements independently from the engine performing the workload. The provider
+/// starts before the first run-* workload action and stops after the last; this ensures telemetry
+/// such as PresentMon overlaps the actual benchmark window rather than running sequentially.
+/// </summary>
+public interface IMeasurementProvider
+{
+    string Id { get; }
+    string Version { get; }
+    IReadOnlyCollection<string> RuntimeTargets { get; }
+    IReadOnlyCollection<string> SupportedProfiles { get; }
+
+    Task<IMeasurementSession> StartAsync(
+        MeasurementStartContext context,
+        IBenchmarkRuntimeSession runtimeSession,
+        CancellationToken cancellationToken);
+}
+
+public sealed record MeasurementStartContext(
+    ProcedureActionExecutionContext Execution,
+    ProcedureMeasurement Measurement);
+
+public interface IMeasurementSession : IAsyncDisposable
+{
+    Task<MeasurementCaptureResult> StopAsync(CancellationToken cancellationToken);
+}

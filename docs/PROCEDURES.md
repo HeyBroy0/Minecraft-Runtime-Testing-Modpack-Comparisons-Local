@@ -23,7 +23,7 @@ Current package bounds: 512 MiB compressed, 2 GiB expanded, 64 entries, 1 MiB ma
 
 Procedure packages are data-only. The importer rejects arbitrary nested directories, paths outside the declared fixture location, symlinks, duplicate entries, unknown package files, and executable content. In particular, a package cannot add a JAR, DLL, EXE, native library, PowerShell/Python/shell script, JavaScript, or arbitrary Minecraft command.
 
-A workload consists of typed actions from the fixed host action catalog. Action fields are typed and bounded; free-form command strings are not supported. Each action maps to a named capability implemented by MCBench or by a reviewed execution adapter. Unknown actions and unknown capabilities fail validation.
+A workload consists of typed actions from the fixed host action catalog plus optional workload-level measurement-provider declarations. Action fields are typed and bounded; free-form command strings are not supported. Each action maps to a named capability implemented by MCBench or by a reviewed execution adapter. Unknown actions and unknown capabilities fail validation.
 
 This is deliberate: an AI-authored package can combine capabilities already supported by MCBench, but it cannot silently install a new executable code path into the desktop app. A future third-party adapter system would need an explicit signing, permission, sandboxing, review, and update model. It is not part of this initial Procedure format.
 
@@ -39,14 +39,28 @@ This is deliberate: an AI-authored package can combine capabilities already supp
 | `wait-game-ticks` | Bounded `ticks` |
 | `set-camera-preset` | Named `cameraPreset` |
 | `run-minebench-suite`, `run-minebench-custom-suite` | Named `suiteId` |
-| `capture-presentmon`, `capture-jfr`, `collect-spark` | Named preconfigured `profile`; bounded duration where applicable |
 | `run-fabric-server-workload` | Named `scenarioId`; optional bounded duration |
 | `run-horizon-client-benchmark`, `run-horizon-server-benchmark` | Named `scenarioId` |
 | `run-calcite-server-benchmark` | Named `scenarioId` |
-| `measure-network-traffic` | loopback/LAN topology, duration, concurrent-client count, payload size |
 | `orchestrate-network-clients` | Bounded client count and duration |
 
 All action handlers are currently marked planned unless their capability catalog entry explicitly says implemented. Importing an action definition does not imply its handler exists.
+
+## Workload measurement providers
+
+Measurement providers are declared at workload scope in the optional `measurements` array, not as sequential actions. Example:
+
+```yaml
+measurements:
+  - provider: presentmon
+    profile: frame-pacing
+```
+
+Supported provider IDs are `presentmon`, `jfr`, `spark`, and `network-traffic`. Every declaration must have a known provider capability listed in `requiredCapabilities`. The provider must also support the target runtime and named profile.
+
+The coordinator starts all declared providers immediately before the first `run-*` workload-engine action and stops them after the last. This lets PresentMon capture MineBench's actual rendering interval. Warm-up repetitions do not start measurement sessions. Raw provider artifacts and typed metrics are attached to the corresponding execution; warm-up results remain in raw JSON but are omitted from measured `metrics.csv`.
+
+The `network-traffic` provider additionally requires `topology` (`loopback` or `lan`) and `durationSeconds` (5–600). Its workload must include `orchestrate-network-clients` with bounded client count, duration, and payload size. This keeps the traffic generator and measurement collector as separate integration responsibilities.
 
 ## Capability model
 

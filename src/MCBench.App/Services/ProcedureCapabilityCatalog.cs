@@ -8,9 +8,33 @@ public sealed record ProcedureCapability(string Id, string Status, string Descri
 /// </summary>
 public static class ProcedureCapabilityCatalog
 {
+    private static readonly IReadOnlyDictionary<string, string> RuntimeCapabilities =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["prism-fabric-client"] = "runtime.prism-fabric-client",
+            ["prism-fabric-server"] = "runtime.prism-fabric-server",
+            ["horizon-client"] = "runtime.horizon-client",
+            ["horizon-server"] = "runtime.horizon-server",
+            ["calcite-server"] = "runtime.calcite-server"
+        };
+
+    private static readonly IReadOnlyDictionary<string, string> MeasurementProviderCapabilities =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["presentmon"] = "presentmon.capture",
+            ["jfr"] = "jfr.capture",
+            ["spark"] = "spark.collect",
+            ["network-traffic"] = "network.packet.metrics"
+        };
+
     private static readonly IReadOnlyDictionary<string, ProcedureCapability> Capabilities =
         new Dictionary<string, ProcedureCapability>(StringComparer.Ordinal)
         {
+            ["runtime.prism-fabric-client"] = new("runtime.prism-fabric-client", "planned", "Own the Prism/Fabric client lifecycle and expose typed in-game control actions."),
+            ["runtime.prism-fabric-server"] = new("runtime.prism-fabric-server", "planned", "Own the Fabric dedicated-server lifecycle and expose typed workload control actions."),
+            ["runtime.horizon-client"] = new("runtime.horizon-client", "planned", "Own the Horizon client lifecycle and benchmark control interface."),
+            ["runtime.horizon-server"] = new("runtime.horizon-server", "planned", "Own the Horizon server lifecycle and benchmark control interface."),
+            ["runtime.calcite-server"] = new("runtime.calcite-server", "planned", "Own the Calcite server lifecycle and benchmark control interface."),
             ["prism.instance.provision"] = new("prism.instance.provision", "implemented", "Provision and verify pinned Fabric instances through Prism."),
             ["minecraft.process.observe"] = new("minecraft.process.observe", "implemented", "Observe a Minecraft Java process and request a graceful close."),
             ["minecraft.client.lifecycle"] = new("minecraft.client.lifecycle", "planned", "Start a selected client instance, detect world readiness, and close it gracefully."),
@@ -49,14 +73,10 @@ public static class ProcedureCapabilityCatalog
             ["set-camera-preset"] = "minecraft.camera.control",
             ["run-minebench-suite"] = "minebench.suite",
             ["run-minebench-custom-suite"] = "minebench.custom-suite",
-            ["capture-presentmon"] = "presentmon.capture",
-            ["capture-jfr"] = "jfr.capture",
-            ["collect-spark"] = "spark.collect",
             ["run-fabric-server-workload"] = "fabric.server.harness",
             ["run-horizon-client-benchmark"] = "horizon.client.benchmark",
             ["run-horizon-server-benchmark"] = "horizon.server.benchmark",
             ["run-calcite-server-benchmark"] = "calcite.server.benchmark",
-            ["measure-network-traffic"] = "network.packet.metrics",
             ["orchestrate-network-clients"] = "network.client.orchestration"
         };
 
@@ -67,6 +87,15 @@ public static class ProcedureCapabilityCatalog
 
     public static bool TryGetActionCapability(string action, out string capability) =>
         ActionCapabilities.TryGetValue(action, out capability!);
+
+    public static string? RuntimeCapabilityFor(string runtime) =>
+        RuntimeCapabilities.TryGetValue(runtime, out var capability) ? capability : null;
+
+    public static bool TryGetMeasurementProviderCapability(string providerId, out string capability) =>
+        MeasurementProviderCapabilities.TryGetValue(providerId, out capability!);
+
+    public static IReadOnlyCollection<string> MeasurementProviderIds =>
+        MeasurementProviderCapabilities.Keys.ToArray();
 
     public static IReadOnlyList<string> Missing(IEnumerable<string> required) =>
         required.Distinct(StringComparer.Ordinal)

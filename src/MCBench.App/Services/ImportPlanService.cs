@@ -177,6 +177,12 @@ public sealed class ImportPlanService(ProcedureRegistry procedures)
                     errors.Add($"Step '{step.Id}' references unknown candidate '{candidateId}'.");
                     continue;
                 }
+
+                var runtimeCapability = ProcedureCapabilityCatalog.RuntimeCapabilityFor(candidate.Runtime);
+                if (runtimeCapability is not null &&
+                    ProcedureCapabilityCatalog.Missing([runtimeCapability]).Count > 0)
+                    missingCapabilities.Add(runtimeCapability);
+
                 if (!workload.RuntimeTargets.Contains(candidate.Runtime, StringComparer.Ordinal))
                     errors.Add($"Step '{step.Id}' workload '{workload.Id}' does not support candidate '{candidate.Id}' runtime '{candidate.Runtime}'.");
             }

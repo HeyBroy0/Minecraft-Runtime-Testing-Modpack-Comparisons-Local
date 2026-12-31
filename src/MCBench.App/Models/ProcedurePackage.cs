@@ -53,9 +53,7 @@ public sealed class ProcedureAction
     public int? TimeoutSeconds { get; set; }
     public string? SuiteId { get; set; }
     public string? ScenarioId { get; set; }
-    public string? Profile { get; set; }
     public string? CameraPreset { get; set; }
-    public string? Topology { get; set; }
     public int? ConcurrentClients { get; set; }
     public int? PayloadBytes { get; set; }
 }
