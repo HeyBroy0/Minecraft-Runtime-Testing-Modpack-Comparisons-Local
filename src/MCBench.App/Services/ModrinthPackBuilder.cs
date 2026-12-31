@@ -117,9 +117,14 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
         var packPath = Path.Combine(packDirectory, $"{safePlanId}-{safeVariantId}-{Guid.NewGuid():N}.mrpack");
         using (var archive = ZipFile.Open(packPath, ZipArchiveMode.Create))
         {
+            // ZipArchive permits only one writable entry stream at a time. Keep the
+            // manifest stream's lifetime inside this scope so it is closed before
+            // CreateEntry is called for any bundled local adapter JAR.
             var entry = archive.CreateEntry("modrinth.index.json", CompressionLevel.Optimal);
-            await using var stream = entry.Open();
-            await JsonSerializer.SerializeAsync(stream, index, JsonOptions, cancellationToken);
+            await using (var stream = entry.Open())
+            {
+                await JsonSerializer.SerializeAsync(stream, index, JsonOptions, cancellationToken);
+            }
 
             foreach (var localMod in additionalMods)
             {
