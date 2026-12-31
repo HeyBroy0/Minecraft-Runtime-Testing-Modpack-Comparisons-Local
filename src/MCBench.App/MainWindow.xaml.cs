@@ -206,13 +206,17 @@ public partial class MainWindow : Window
         _selectedImportPlanPath = path;
         _selectedImportPlan = result.Plan;
         PreviewImportPlanButton.IsEnabled = true;
-        ProvisionImportPlanButton.IsEnabled = CanProvisionImportPlan(result.Plan) && _runCancellation is null;
+        var assigned = result.Plan.Candidates.Count(candidate => !string.IsNullOrWhiteSpace(candidate.PrismInstanceId));
+        var canProvision = CanProvisionImportPlan(result.Plan);
+        ProvisionImportPlanButton.IsEnabled = canProvision && _runCancellation is null;
+        ProvisionImportPlanButton.Content = assigned == result.Plan.Candidates.Count
+            ? "Verify assigned Prism candidates…"
+            : "Provision / resume Prism candidates…";
         var preflight = _procedureExecutionCoordinator.Preflight(result.Plan);
         RunImportPlanButton.IsEnabled = preflight.IsRunnable && _runCancellation is null;
-        var assigned = result.Plan.Candidates.Count(candidate => !string.IsNullOrWhiteSpace(candidate.PrismInstanceId));
-        var provisionState = CanProvisionImportPlan(result.Plan)
+        var provisionState = canProvision
             ? assigned == result.Plan.Candidates.Count
-                ? $"Prism instances assigned: {assigned}/{result.Plan.Candidates.Count}; re-verify or reuse them."
+                ? $"Prism instances assigned: {assigned}/{result.Plan.Candidates.Count}; verification will reuse these instances and keep this plan."
                 : $"Prism provisioning available: {assigned}/{result.Plan.Candidates.Count} candidates already assigned."
             : "Prism provisioning unavailable for this plan/runtime or current Prism configuration.";
         ImportPlanSelectionText.Text = (preflight.IsRunnable
@@ -324,21 +328,37 @@ public partial class MainWindow : Window
             var instances = await _instanceProvisioner.ProvisionAsync(
                 plan, PrismPathTextBox.Text.Trim(), progress, _runCancellation.Token);
 
-            var snapshotPath = _importPlanService.SaveProvisionedPlan(plan, _paths.PlansDirectory);
-            var snapshotValidation = _importPlanService.LoadAndValidate(snapshotPath);
-            if (!snapshotValidation.IsValid || snapshotValidation.Plan is null)
-                throw new InvalidDataException(
-                    "Instances were provisioned, but the saved Import Plan snapshot failed validation: " +
-                    string.Join(" ", snapshotValidation.Errors));
+            var allCandidatesWereAlreadyAssigned = plan.Candidates.All(candidate =>
+                !string.IsNullOrWhiteSpace(candidate.PrismInstanceId));
+            var selectedPlanPath = sourcePath;
+            if (!allCandidatesWereAlreadyAssigned)
+            {
+                selectedPlanPath = _importPlanService.SaveProvisionedPlan(plan, _paths.PlansDirectory);
+                var snapshotValidation = _importPlanService.LoadAndValidate(selectedPlanPath);
+                if (!snapshotValidation.IsValid || snapshotValidation.Plan is null)
+                    throw new InvalidDataException(
+                        "Instances were provisioned, but the saved Import Plan snapshot failed validation: " +
+                        string.Join(" ", snapshotValidation.Errors));
 
-            SetSelectedImportPlan(snapshotPath, snapshotValidation);
-            AddActivity($"Provisioned and verified {instances.Count} Prism candidate instance(s).");
+                SetSelectedImportPlan(selectedPlanPath, snapshotValidation);
+                AddActivity($"Saved provisioned Import Plan snapshot: {selectedPlanPath}.");
+            }
+            else
+            {
+                var refreshed = _importPlanService.LoadAndValidate(sourcePath);
+                SetSelectedImportPlan(sourcePath, refreshed);
+                AddActivity("Re-verified the already assigned Prism instances; no additional Import Plan snapshot was created.");
+            }
+
+            AddActivity($"Provisioned or verified {instances.Count} Prism candidate instance(s).");
             MessageBox.Show(this,
-                $"Provisioned and verified {instances.Count} Prism candidate instance(s).\n\n" +
+                $"Provisioned or verified {instances.Count} Prism candidate instance(s).\n\n" +
                 string.Join(Environment.NewLine, instances.Select((instance, index) =>
                     $"{plan.Candidates[index].Name}: {instance.Id}")) +
-                $"\n\nA new Import Plan snapshot containing the instance IDs was saved to:\n{snapshotPath}\n\n" +
-                "The Run Import Plan button remains disabled until the Prism/Fabric runtime adapter and required in-game action handlers are implemented.",
+                (allCandidatesWereAlreadyAssigned
+                    ? $"\n\nExisting provisioned Import Plan retained:\n{selectedPlanPath}"
+                    : $"\n\nProvisioned Import Plan snapshot saved to:\n{selectedPlanPath}") +
+                "\n\nThe Run Import Plan button remains disabled until the Prism/Fabric runtime adapter and required in-game action handlers are implemented.",
                 "Prism candidates ready", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (OperationCanceledException)
