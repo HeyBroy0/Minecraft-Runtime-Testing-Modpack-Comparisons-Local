@@ -14,6 +14,7 @@ public sealed class FabricGameTickWaitActionAdapter : IRuntimeActionAdapter
 {
     public const string HostIntegrationId = AdapterPackageRegistry.PrismFabricGameTickHostIntegrationId;
     public const string ExtensionId = "game-ticks";
+    public const string CompanionJarFileName = "fabric-game-tick-wait.jar";
     public const string ExtensionModId = "mcbench_game_tick_adapter";
     public const string ExtensionVersion = "0.1.0";
 

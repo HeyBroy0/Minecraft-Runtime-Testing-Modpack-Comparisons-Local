@@ -117,6 +117,16 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
         Directory.CreateDirectory(savesDirectory);
 
         VerifyBridgeJarInstalled(modsDirectory);
+        if (execution.Workload.Actions.Any(action => action.Action == "wait-game-ticks"))
+        {
+            var tickAdapterJar = Path.Combine(
+                modsDirectory, FabricGameTickWaitActionAdapter.CompanionJarFileName);
+            if (!File.Exists(tickAdapterJar) || new FileInfo(tickAdapterJar).Length <= 0)
+                throw new InvalidOperationException(
+                    $"Procedure '{execution.Workload.Id}' requires the supplemental Fabric Game Tick Wait adapter. " +
+                    "Use Verify assigned Prism candidates to install and verify its JAR before running this plan.");
+        }
+
         if (fixture is not null)
         {
             RestoreManagedWorldFixture(fixture, savesDirectory, worldName!);
