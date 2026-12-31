@@ -174,3 +174,20 @@ The WPF workbench now provides separate controls and status displays for Experim
 The runtime adapter lifecycle now has an explicit `PrepareAsync` phase before `StartAsync`. MCBench resolves the installed Procedure's fixtures, verifies their hashes through the Procedure Registry, and supplies a typed fixture-source map (ID, absolute package file path, SHA-256, Minecraft version, data version, and world-folder name) in the execution context. A Prism/Fabric adapter can use this phase to stage a fresh world copy under the candidate instance's `minecraft/saves/` before launching the client. The subsequent Procedure opens that known world after the bridge reports readiness.
 
 The piston smoke-test Procedure expresses fixture selection on the workload, rather than placing the fixture-copy operation after the game has already launched. The test still has no registered runtime implementation; this change establishes the contract only.
+
+
+## 2026-12-31 follow-up — Import Plan Prism candidate provisioning and import-source pickers
+
+A separate Provision / verify Prism candidates action is now available in the Import Plan workbench.
+
+- The new overload provisions 1-4 `prism-fabric-client` candidates from `ImportPlan` using the existing exact-version Modrinth resolver and Prism .mrpack importer.
+- This intentionally does not mark the Prism runtime capability as implemented and does not enable Run Import Plan. It prepares candidate instances independently from Procedure execution.
+- New instances are verified against Minecraft 26.3, the pinned Fabric Loader version, and exact mod file hashes. Existing candidate instance IDs are re-verified and reused only when they resolve in the selected Prism data profile.
+- The provisioner maps successful Prism instance IDs back into the Import Plan. On partial failure, IDs assigned before the failure are preserved.
+- A new local YAML snapshot named `provisioned-<plan-id>-*.yaml` is saved under `Data/Plans`; the original imported bundle plan is not mutated.
+- The UI action is available only for 1-4 Prism/Fabric client candidates, Minecraft 26.3, Java 25, a pinned Fabric Loader, and a configured PrismLauncher.exe. It does not support Horizon, Calcite, or dedicated-server candidates.
+- Adapter, Procedure, Bundle, and legacy metadata ZIP pickers now open in the user's Downloads folder (falling back to Documents/Desktop) instead of their install destinations.
+
+**Verified:** commit `d94f379b150cde91d60312b874a8c17ef7e85d21` passed Windows Actions restore, build, test, portable publish, and artifact upload. Bundle-import tests also verify provisioned Import Plan snapshots round-trip the Prism instance ID.
+
+**Current next blocker:** the actual Prism/Fabric runtime and Fabric Control Bridge are still not implemented or registered. The new button should let the user verify the Prism instance can be produced from the bundle plan. The Run Import Plan button should remain disabled until the runtime adapter and the client-ready, fixture, world-opening, elapsed-wait, block-inspection, and block-interaction handlers are implemented and tested.

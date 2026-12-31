@@ -4,11 +4,11 @@ A portable, local-first Minecraft benchmarking workbench. Initial target: Window
 
 ## Current status
 
-**Repository-driven Prism provisioning, Import Plan / Procedure validation, Experiment Bundle and Adapter Package import, host adapter contracts, and a sequential execution coordinator are implemented. Actual Minecraft/runtime integrations remain in progress.**
+**Repository-driven Prism provisioning, Import Plan / Procedure validation, Experiment Bundle and Adapter Package import, Import Plan candidate provisioning, host adapter contracts, and a sequential execution coordinator are implemented. Actual Minecraft/runtime integrations remain in progress.**
 
 MCBench can fetch a YAML benchmark plan from a public GitHub repository at a full commit SHA, resolve exact Modrinth versions and required pinned dependencies, generate a Modrinth modpack archive, and ask Prism Launcher to install Minecraft, Fabric, and the selected mods into isolated instances. MCBench then verifies Minecraft/Fabric component versions and every installed mod JAR's SHA-512 before saving the local runnable plan.
 
-The legacy benchmark adapter measures Prism-launch-to-Minecraft-Java-process detection, process CPU time, and working-set memory during an early-start window. It does **not** measure FPS, frame time, 1% lows, GPU use, tick rate, server throughput, network performance, or steady-state gameplay. The new Import Plan path validates installed declarative Procedure packages, compiles reproducible schedules, preflights runtime/action adapter availability, and includes a sequential execution coordinator. This build registers zero runtime adapters, workload engines, and measurement providers, so no new Import Plan is runnable yet.
+The legacy benchmark adapter measures Prism-launch-to-Minecraft-Java-process detection, process CPU time, and working-set memory during an early-start window. It does **not** measure FPS, frame time, 1% lows, GPU use, tick rate, server throughput, network performance, or steady-state gameplay. The new Import Plan path validates installed declarative Procedure packages, compiles reproducible schedules, preflights runtime/action adapter availability, and includes a sequential execution coordinator. Import Plan candidates can now be provisioned or verified as 1-4 Prism/Fabric client instances, with their instance IDs saved in a separate local plan snapshot. This build still registers zero runtime adapters, workload engines, and measurement providers, so provisioning does not make a new Import Plan runnable.
 
 Java 25 must already be available and selected in Prism. This build does not install or select a JDK.
 
@@ -87,7 +87,7 @@ The publish script creates a self-contained Windows x64 build in artifacts/porta
 ## Remaining milestones
 
 1. Implement and register the first end-to-end Prism/Fabric client runtime adapter, MineBench workload engine, and PresentMon measurement provider; validate graceful lifecycle and raw result import.
-2. Provision candidate instances from Import Plan candidate definitions, including repeatable server-world snapshots.
+2. Extend Import Plan candidate provisioning beyond Prism/Fabric clients and add repeatable server-world snapshots. The first 1-4 Prism/Fabric client path is implemented.
 3. Implement MineBench lifecycle/result import and PresentMon parsing for static, terrain, and custom entity-rendering suites.
 4. Implement first-party Fabric server workloads with direct work counters for chunk generation, entity AI, block entities, and redstone.
 5. Implement Horizon and Calcite runtime adapters and controlled multiplayer/chunk-delivery clients.

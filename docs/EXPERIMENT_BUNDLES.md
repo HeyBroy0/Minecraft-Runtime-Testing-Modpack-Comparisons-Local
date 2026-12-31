@@ -43,7 +43,7 @@ All archive paths are checked for traversal, duplicate entries, and symbolic lin
 
 The bundle importer stages its temporary component archives, imports each component through its owner registry, validates the plan, and rolls back newly installed component versions if a later step fails. The installed bundle retains its original source ZIP and verifies its hash when enumerated.
 
-An Adapter Package manifest is a descriptor and compatibility declaration. Importing a JAR does not load it into MCBench, launch it, or cause the app to execute imported code. A reviewed host integration must explicitly register the adapter and its routes. This build does not yet register the Prism/Fabric runtime or the Control Bridge, so the piston bundle is expected to import and validate but remain non-runnable.
+An Adapter Package manifest is a descriptor and compatibility declaration. Importing a JAR does not load it into MCBench, launch it, or cause the app to execute imported code. A reviewed host integration must explicitly register the adapter and its routes. This build does not yet register the Prism/Fabric runtime or the Control Bridge, so the piston bundle remains non-runnable even after its candidate instance has been provisioned.
 
 ## Current smoke-test bundle
 
@@ -64,6 +64,7 @@ The Procedure contract is intended to: let the runtime adapter stage a fresh cop
 2. The Experiment Bundles list shows the bundle and its separate component IDs/versions.
 3. Adapter Package and Procedure lists show the separately installed components.
 4. The included Import Plan becomes selected and its one-execution schedule can be previewed.
-5. The Run Import Plan control remains disabled because the runtime/action capability routes are not registered.
+5. The **Provision / verify Prism candidates** control is enabled when Prism is configured and the plan contains 1-4 Prism/Fabric client candidates. It creates or verifies the target instances and saves their Prism IDs into a separate `provisioned-<plan-id>-*.yaml` snapshot under `Data/Plans`. The imported bundle plan remains unchanged.
+6. The **Run Import Plan** control remains disabled because the Prism/Fabric runtime adapter and in-game action routes are not registered.
 
-That disabled state is intentional. Do not treat successful import or structural validation as a completed Minecraft smoke test.
+Provisioning is preparation only. It does not launch Minecraft, open the world, wait 20 seconds, interact with the lever, or count as a benchmark run. Do not treat successful provisioning or structural validation as a completed Minecraft smoke test.
