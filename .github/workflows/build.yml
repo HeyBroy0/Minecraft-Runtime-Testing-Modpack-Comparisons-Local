@@ -31,6 +31,8 @@ jobs:
           gradle-version: '9.7.1'
       - name: Build Minecraft 26.3 Fabric Control Bridge
         run: gradle --no-daemon -p integrations/fabric-control-bridge clean build
+      - name: Build modular Fabric Game Tick Adapter
+        run: gradle --no-daemon -p integrations/fabric-game-tick-adapter clean build
       - name: Restore
         run: dotnet restore src/MCBench.App/MCBench.App.csproj
       - name: Build
@@ -52,5 +54,12 @@ jobs:
         with:
           name: MCBench-control-bridge-fabric-26.3
           path: integrations/fabric-control-bridge/build/libs/mcbench-control-bridge-0.2.0.jar
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload modular Fabric Game Tick Adapter JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: MCBench-game-tick-adapter-fabric-26.3
+          path: integrations/fabric-game-tick-adapter/build/libs/mcbench-game-tick-adapter-0.1.0.jar
           if-no-files-found: error
           retention-days: 14

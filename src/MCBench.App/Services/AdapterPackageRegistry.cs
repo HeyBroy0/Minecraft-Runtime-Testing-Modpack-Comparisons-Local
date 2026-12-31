@@ -16,6 +16,7 @@ namespace MCBench.Services;
 public sealed class AdapterPackageRegistry(PortablePaths paths)
 {
     public const string PrismFabricControlHostIntegrationId = "mcbench.prism-fabric-client-control";
+    public const string PrismFabricGameTickHostIntegrationId = "mcbench.fabric-game-tick-wait";
     private const long MaximumArchiveBytes = 160L * 1024 * 1024;
     private const long MaximumArtifactBytes = 128L * 1024 * 1024;
     private const int MaximumEntries = 8;
@@ -71,12 +72,12 @@ public sealed class AdapterPackageRegistry(PortablePaths paths)
                     // Imported code is not executed. Only this reviewed, built-in host integration
                     // is considered available, and only when its declared Fabric JAR passed hash checks.
                     var hostAvailable =
-                        manifest.HostIntegrationId == PrismFabricControlHostIntegrationId &&
+                        (manifest.HostIntegrationId is PrismFabricControlHostIntegrationId or PrismFabricGameTickHostIntegrationId) &&
                         manifest.Artifact is not null &&
                         artifactVerified;
                     var status = hostAvailable
-                        ? artifactVerified ? "Host integration available; companion artifact verified." : "Host integration available; no companion artifact required."
-                        : "Installed and integrity-checked; runtime host integration is not registered in this build.";
+                        ? $"Reviewed host integration '{manifest.HostIntegrationId}' available; companion artifact verified."
+                        : "Installed and integrity-checked; no reviewed host integration is registered for this package.";
                     installed.Add(new InstalledAdapterPackage(
                         manifest, packageHash.ToLowerInvariant(), versionDirectory,
                         artifactVerified, hostAvailable, status));
@@ -242,8 +243,9 @@ public sealed class AdapterPackageRegistry(PortablePaths paths)
                   manifest.Artifact.Kind != "fabric-mod" ||
                   !ShaPattern.IsMatch(manifest.Artifact.Sha256)))
             error = "An adapter artifact must be a pinned Fabric companion JAR at artifacts/<adapter-id>.jar with a SHA-256 hash.";
-        else if (manifest.HostIntegrationId == PrismFabricControlHostIntegrationId && manifest.Artifact is null)
-            error = "The Prism/Fabric Control Bridge integration requires its Fabric companion JAR in the Adapter Package.";
+        else if ((manifest.HostIntegrationId is PrismFabricControlHostIntegrationId or PrismFabricGameTickHostIntegrationId) &&
+                 manifest.Artifact is null)
+            error = "This reviewed Prism/Fabric integration requires its declared Fabric companion JAR in the Adapter Package.";
         else
         {
             error = "";

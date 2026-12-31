@@ -469,6 +469,8 @@ public sealed class ProcedureRegistry(PortablePaths paths)
             case "assert-block":
                 if (!HasPosition(action) || !IsResourceId(action.ExpectedBlock))
                     error = "x/y/z and a namespaced expectedBlock are required.";
+                else if (action.TimeoutSeconds is not null && !InRange(action.TimeoutSeconds, 1, 1800))
+                    error = "timeoutSeconds for assert-block must be between 1 and 1800 when supplied.";
                 break;
             case "position-player-for-block":
                 if (!HasPosition(action) || !IsResourceId(action.ExpectedBlock))
@@ -488,6 +490,8 @@ public sealed class ProcedureRegistry(PortablePaths paths)
             case "wait-game-ticks":
                 if (!InRange(action.Ticks, 1, 72000))
                     error = "ticks must be between 1 and 72000.";
+                else if (action.TimeoutSeconds is not null && !InRange(action.TimeoutSeconds, 1, 1800))
+                    error = "timeoutSeconds for wait-game-ticks must be between 1 and 1800 when supplied.";
                 break;
             case "set-camera-preset":
                 if (!IsSlug(action.CameraPreset))

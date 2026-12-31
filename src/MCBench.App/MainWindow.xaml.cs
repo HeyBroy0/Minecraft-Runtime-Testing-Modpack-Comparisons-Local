@@ -76,6 +76,7 @@ public partial class MainWindow : Window
         _importPlanCompiler = new ImportPlanCompiler(_procedures);
         _adapterRegistry = new BenchmarkAdapterRegistry();
         ActivatePrismFabricControlBridgeIfInstalled();
+        ActivateFabricGameTickWaitAdapterIfInstalled();
         _procedureExecutionCoordinator = new ProcedureExecutionCoordinator(
             _importPlanService, _importPlanCompiler, _procedures, _adapterRegistry, _paths, _resultsStore);
         _benchmarkUiTimer.Tick += (_, _) => UpdateBenchmarkUi();
@@ -100,6 +101,7 @@ public partial class MainWindow : Window
             RefreshProcedureStatus();
             RefreshAdapterPackages();
             ActivatePrismFabricControlBridgeIfInstalled();
+            ActivateFabricGameTickWaitAdapterIfInstalled();
             RefreshProcedureStatus();
             RefreshExperimentBundles();
             AddActivity("Portable workspace initialised.");
@@ -190,6 +192,31 @@ public partial class MainWindow : Window
         AddActivity($"Registered reviewed Prism/Fabric Control Bridge runtime adapter {package.Manifest.Id} v{package.Manifest.Version}.");
     }
 
+    private void ActivateFabricGameTickWaitAdapterIfInstalled()
+    {
+        if (!_adapterRegistry.TryGetRuntimeAdapter(
+                PrismFabricClientRuntimeAdapter.RuntimeTarget, out var runtime) || runtime is null)
+            return;
+
+        var package = _adapterPackages.GetInstalledPackages()
+            .Where(item =>
+                item.Manifest.HostIntegrationId == AdapterPackageRegistry.PrismFabricGameTickHostIntegrationId &&
+                item.Manifest.Version == FabricGameTickWaitActionAdapter.ExtensionVersion &&
+                item.HostIntegrationAvailable &&
+                item.ArtifactVerified)
+            .OrderByDescending(item => item.Manifest.Version, StringComparer.Ordinal)
+            .FirstOrDefault();
+
+        if (package is null ||
+            _adapterRegistry.TryGetRuntimeActionAdapter(
+                "wait-game-ticks", PrismFabricClientRuntimeAdapter.RuntimeTarget, out var existing) &&
+            existing is not null)
+            return;
+
+        _adapterRegistry.RegisterActionAdapter(new FabricGameTickWaitActionAdapter(package));
+        AddActivity($"Registered supplemental Fabric game-tick action adapter {package.Manifest.Id} v{package.Manifest.Version} alongside runtime '{runtime.Id}'.");
+    }
+
     private void RefreshProcedureStatus()
     {
         var procedures = _procedures.GetInstalledProcedures();
@@ -198,7 +225,7 @@ public partial class MainWindow : Window
             ? "No Procedure packages installed. Import a Procedure ZIP or an Experiment Bundle."
             : $"Installed Procedure packages: {procedures.Count}; {runnable} have all declared Procedure capabilities implemented.";
         AdapterStatusText.Text = _adapterRegistry.Summary +
-            " Only the built-in, hash-verified Prism/Fabric Control Bridge integration is activated; imported adapter artifacts are never loaded as arbitrary app code.";
+            " Reviewed Prism/Fabric runtime and supplemental action adapters are activated independently; imported artifacts are only installed as verified game mods, never loaded as app assemblies.";
     }
 
     private void RefreshAdapterPackages()
@@ -496,6 +523,7 @@ public partial class MainWindow : Window
         {
             var imported = _experimentBundles.ImportBundle(dialog.FileName);
             ActivatePrismFabricControlBridgeIfInstalled();
+            ActivateFabricGameTickWaitAdapterIfInstalled();
             RefreshProcedureStatus();
             RefreshAdapterPackages();
             RefreshExperimentBundles();
@@ -538,6 +566,7 @@ public partial class MainWindow : Window
         {
             var imported = _adapterPackages.ImportPackage(dialog.FileName);
             ActivatePrismFabricControlBridgeIfInstalled();
+            ActivateFabricGameTickWaitAdapterIfInstalled();
             RefreshAdapterPackages();
             RefreshProcedureStatus();
             AddActivity($"Imported Adapter Package '{imported.Manifest.Id}' v{imported.Manifest.Version}; SHA-256 {imported.PackageSha256}.");

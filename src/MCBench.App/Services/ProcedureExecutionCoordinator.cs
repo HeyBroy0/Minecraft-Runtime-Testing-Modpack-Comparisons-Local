@@ -427,6 +427,13 @@ public sealed class ProcedureExecutionCoordinator(
                     handlerId = engine.Id;
                     handlerVersion = engine.Version;
                 }
+                else if (adapters.TryGetRuntimeActionAdapter(action.Action, candidate.Runtime, out var actionAdapter) &&
+                         actionAdapter is not null)
+                {
+                    result = await actionAdapter.ExecuteAsync(action, context, session, cancellationToken);
+                    handlerId = actionAdapter.Id;
+                    handlerVersion = actionAdapter.Version;
+                }
                 else
                 {
                     result = await session.ExecuteActionAsync(action, context, cancellationToken);

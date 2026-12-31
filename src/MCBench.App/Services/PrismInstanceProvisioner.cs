@@ -145,7 +145,10 @@ public sealed class PrismInstanceProvisioner(
                     ?? new PrismInstanceInfo(variant.PrismInstanceId, existingDirectory!, variant.PrismInstanceId);
 
                 if (additionalMods is { Count: > 0 })
+                {
                     VerifyManagedInstance(existing.DirectoryPath, existing.Id);
+                    await InstallAdditionalModsAsync(existing, additionalMods, progress, cancellationToken);
+                }
 
                 variant.PrismInstanceId = existing.Id;
                 progress?.Report($"Checking existing instance '{existing.Id}' before resuming provisioning.");
@@ -203,19 +206,104 @@ public sealed class PrismInstanceProvisioner(
 
     private IReadOnlyList<LocalModFile> ResolveControlBridgeMods()
     {
-        var bridge = adapterPackages.GetInstalledPackages()
-            .Where(package => package.Manifest.HostIntegrationId == AdapterPackageRegistry.PrismFabricControlHostIntegrationId)
+        var packages = adapterPackages.GetInstalledPackages();
+        var bridge = packages
+            .Where(package =>
+                package.Manifest.HostIntegrationId == AdapterPackageRegistry.PrismFabricControlHostIntegrationId &&
+                package.Manifest.Version == PrismFabricClientRuntimeAdapter.BridgeVersion)
             .OrderByDescending(package => package.Manifest.Version, StringComparer.Ordinal)
             .FirstOrDefault();
+        var tickAdapter = packages
+            .Where(package =>
+                package.Manifest.HostIntegrationId == AdapterPackageRegistry.PrismFabricGameTickHostIntegrationId &&
+                package.Manifest.Version == FabricGameTickWaitActionAdapter.ExtensionVersion)
+            .OrderByDescending(package => package.Manifest.Version, StringComparer.Ordinal)
+            .FirstOrDefault();
+
+        if (tickAdapter is not null && bridge is null)
+            throw new InvalidOperationException(
+                "The Fabric Game Tick Wait add-on requires the Prism/Fabric Control Bridge Adapter Package to be installed first.");
         if (bridge is null)
             return [];
-        if (bridge.Manifest.Artifact is null || !bridge.ArtifactVerified)
-            throw new InvalidDataException("The installed Control Bridge Adapter Package has no verified Fabric companion JAR.");
-        var path = Path.Combine(bridge.InstallDirectory,
-            bridge.Manifest.Artifact.File.Replace('/', Path.DirectorySeparatorChar));
+
+        var result = new List<LocalModFile>
+        {
+            ResolveAdapterMod(bridge, "Control Bridge")
+        };
+        if (tickAdapter is not null)
+            result.Add(ResolveAdapterMod(tickAdapter, "Game Tick Wait"));
+
+        return result;
+    }
+
+    private static LocalModFile ResolveAdapterMod(InstalledAdapterPackage package, string displayName)
+    {
+        if (package.Manifest.Artifact is null || !package.ArtifactVerified)
+            throw new InvalidDataException($"The installed {displayName} Adapter Package has no verified Fabric companion JAR.");
+        var path = Path.Combine(package.InstallDirectory,
+            package.Manifest.Artifact.File.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(path))
-            throw new FileNotFoundException("The installed Control Bridge companion JAR is missing.", path);
-        return [new LocalModFile(path, Path.GetFileName(path))];
+            throw new FileNotFoundException($"The installed {displayName} companion JAR is missing.", path);
+        return new LocalModFile(path, Path.GetFileName(path));
+    }
+
+    private static async Task InstallAdditionalModsAsync(
+        PrismInstanceInfo instance,
+        IReadOnlyList<LocalModFile> additionalMods,
+        IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        var modsDirectory = Path.Combine(instance.DirectoryPath, "minecraft", "mods");
+        Directory.CreateDirectory(modsDirectory);
+
+        foreach (var mod in additionalMods)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var source = Path.GetFullPath(mod.FilePath);
+            if (!File.Exists(source))
+                throw new FileNotFoundException($"Adapter companion JAR '{mod.FileName}' is missing.", source);
+
+            var target = Path.Combine(modsDirectory, mod.FileName);
+            if (File.Exists(target))
+            {
+                var targetHash = await HashSha512Async(target, cancellationToken);
+                var sourceHash = await HashSha512Async(source, cancellationToken);
+                if (!string.Equals(targetHash, sourceHash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(
+                        $"Managed Prism instance '{instance.Id}' already contains a different '{mod.FileName}'. It was not overwritten.");
+                continue;
+            }
+
+            var temporary = target + ".mcbench-" + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await using (var input = File.OpenRead(source))
+                await using (var output = new FileStream(
+                    temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 128, useAsync: true))
+                {
+                    await input.CopyToAsync(output, cancellationToken);
+                    await output.FlushAsync(cancellationToken);
+                }
+
+                var sourceHashAfterCopy = await HashSha512Async(source, cancellationToken);
+                var copiedHash = await HashSha512Async(temporary, cancellationToken);
+                if (!string.Equals(sourceHashAfterCopy, copiedHash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Copied adapter JAR '{mod.FileName}' failed SHA-512 verification.");
+                File.Move(temporary, target, overwrite: false);
+                progress?.Report($"Installed supplemental adapter JAR '{mod.FileName}' into managed Prism instance '{instance.Id}'.");
+            }
+            finally
+            {
+                try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+            }
+        }
+    }
+
+    private static async Task<string> HashSha512Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(path);
+        var digest = await SHA512.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexString(digest).ToLowerInvariant();
     }
 
     private static void WriteManagedInstanceMarker(PrismInstanceInfo instance, string planId, string candidateId)

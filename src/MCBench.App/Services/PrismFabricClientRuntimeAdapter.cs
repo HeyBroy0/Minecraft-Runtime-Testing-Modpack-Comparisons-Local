@@ -20,6 +20,7 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
     private const string BridgeModId = "mcbench_control_bridge";
     public const string BridgeVersion = "0.2.0";
     private const string BridgeConfigRelativePath = "config/mcbench-control/bridge.json";
+    private const string GameTickConfigRelativePath = "config/mcbench-control/game-ticks.json";
     private const string ManagedInstanceMarker = "mcbench-managed.json";
     private const string FixtureMarker = ".mcbench-fixture.json";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -95,16 +96,19 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
 
         var instanceRoot = instanceDirectory!;
         VerifyManagedInstance(instanceRoot, execution.Candidate.PrismInstanceId);
-        var fixtureId = execution.Workload.FixtureId
-            ?? throw new InvalidDataException($"Workload '{execution.Workload.Id}' does not declare a world fixture.");
-        if (!execution.Fixtures.TryGetValue(fixtureId, out var fixture))
+        ProcedureFixtureExecutionSource? fixture = null;
+        var fixtureId = execution.Workload.FixtureId;
+        if (!string.IsNullOrWhiteSpace(fixtureId) &&
+            !execution.Fixtures.TryGetValue(fixtureId, out fixture))
             throw new InvalidDataException($"Fixture '{fixtureId}' was not resolved from the installed Procedure.");
 
-        VerifyFixtureArchive(fixture);
-        var worldName = fixture.WorldFolderName
-            ?? throw new InvalidDataException($"Fixture '{fixture.Id}' does not declare worldFolderName.");
-        if (!IsSafeWorldName(worldName))
-            throw new InvalidDataException($"Fixture '{fixture.Id}' has an unsafe world folder name.");
+        if (fixture is not null)
+            VerifyFixtureArchive(fixture);
+
+        var worldName = fixture?.WorldFolderName ??
+            execution.Workload.Actions.FirstOrDefault(action => action.Action == "open-singleplayer-world")?.WorldName;
+        if (!IsSafeWorldName(worldName ?? ""))
+            throw new InvalidDataException("The workload must declare a safe worldName or a fixture with worldFolderName.");
 
         var minecraftDirectory = Path.Combine(instanceRoot, "minecraft");
         var modsDirectory = Path.Combine(minecraftDirectory, "mods");
@@ -113,7 +117,19 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
         Directory.CreateDirectory(savesDirectory);
 
         VerifyBridgeJarInstalled(modsDirectory);
-        RestoreManagedWorldFixture(fixture, savesDirectory, worldName);
+        if (fixture is not null)
+        {
+            RestoreManagedWorldFixture(fixture, savesDirectory, worldName!);
+        }
+        else
+        {
+            // A Procedure may extend an already provisioned world without duplicating its fixture ZIP.
+            // In this mode the named save must already exist in this MCBench-managed instance.
+            var existingSave = Path.Combine(savesDirectory, worldName!);
+            if (!Directory.Exists(existingSave) || !File.Exists(Path.Combine(existingSave, "level.dat")))
+                throw new DirectoryNotFoundException(
+                    $"Procedure '{execution.Workload.Id}' references existing save '{worldName}', but it is not present in the selected managed Prism instance.");
+        }
 
         var bridgeConfigPath = Path.Combine(minecraftDirectory, BridgeConfigRelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(bridgeConfigPath)!);
@@ -124,8 +140,13 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
         var sessionDirectory = Path.Combine(_paths.CacheDirectory, "BridgeSessions", sessionId);
         Directory.CreateDirectory(sessionDirectory);
         var stateFile = Path.Combine(sessionDirectory, "bridge-state.json");
+        var tickConfigPath = Path.Combine(minecraftDirectory, GameTickConfigRelativePath);
+        var tickStateFile = Path.Combine(sessionDirectory, "game-ticks-state.json");
         var config = new BridgeConfig(sessionId, token, stateFile);
+        var tickConfig = new BridgeConfig(sessionId, token, tickStateFile);
         WriteJsonAtomically(bridgeConfigPath, config);
+        // The optional game-tick companion stays inert if its JAR is not installed.
+        WriteJsonAtomically(tickConfigPath, tickConfig);
 
         var key = ExecutionKey(execution);
         lock (_gate)
@@ -136,15 +157,19 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
                 minecraftDirectory,
                 bridgeConfigPath,
                 stateFile,
+                tickConfigPath,
+                tickStateFile,
                 sessionDirectory,
                 sessionId,
                 token,
-                worldName,
-                fixture.Id,
-                fixture.Sha256);
+                worldName!,
+                fixture?.Id ?? "",
+                fixture?.Sha256 ?? "");
         }
 
-        execution.Progress?.Report($"Prepared managed Prism instance '{execution.Candidate.PrismInstanceId}', verified fixture '{fixture.Id}', and staged the Control Bridge session.");
+        execution.Progress?.Report(fixture is null
+            ? $"Prepared managed Prism instance '{execution.Candidate.PrismInstanceId}' and reused existing save '{worldName}'."
+            : $"Prepared managed Prism instance '{execution.Candidate.PrismInstanceId}', verified fixture '{fixture.Id}', and staged the Control Bridge session.");
         return Task.CompletedTask;
     }
 
@@ -262,8 +287,20 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
             }
             case "assert-block":
             {
-                var state = await ReadBlockAsync(http, action, cancellationToken);
-                VerifyBlockState(state, action.ExpectedBlock, action.ExpectedState);
+                if (action.TimeoutSeconds is int timeoutSeconds)
+                {
+                    await WaitForBlockStateAsync(
+                        http,
+                        action,
+                        action.ExpectedState ?? "",
+                        TimeSpan.FromSeconds(timeoutSeconds),
+                        cancellationToken);
+                }
+                else
+                {
+                    var state = await ReadBlockAsync(http, action, cancellationToken);
+                    VerifyBlockState(state, action.ExpectedBlock, action.ExpectedState);
+                }
                 return Completed(action, "block-state-verified", timer.Elapsed, []);
             }
             case "position-player-for-block":
@@ -325,6 +362,8 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
                 {
                     TryDeleteFile(prepared.BridgeConfigPath);
                     TryDeleteFile(prepared.StateFile);
+                    TryDeleteFile(prepared.TickConfigPath);
+                    TryDeleteFile(prepared.TickStateFile);
                     return new AdapterStopResult(true, message);
                 }
             }
@@ -332,6 +371,8 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
             {
                 TryDeleteFile(prepared.BridgeConfigPath);
                 TryDeleteFile(prepared.StateFile);
+                TryDeleteFile(prepared.TickConfigPath);
+                TryDeleteFile(prepared.TickStateFile);
                 return new AdapterStopResult(true, message);
             }
             await Task.Delay(250, cancellationToken);
@@ -464,7 +505,7 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
         }
 
         throw new TimeoutException(
-            $"Minecraft did not report the expected post-interaction block state '{expectedState}' within {timeout.TotalSeconds:0.#} seconds." +
+            $"Minecraft did not report expected block '{action.ExpectedBlock}' with state '{expectedState}' within {timeout.TotalSeconds:0.#} seconds." +
             (lastMismatch is null ? "" : $" Last observation: {lastMismatch.Message}"));
     }
 
@@ -532,6 +573,44 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
             await Task.Delay(250, cancellationToken);
         }
         throw new TimeoutException("Minecraft started through Prism, but the in-game Control Bridge did not publish its run-scoped ready file within 180 seconds.");
+    }
+
+    private static async Task<BridgeReadyState> WaitForGameTickBridgeStateAsync(
+        string stateFile,
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        var timer = Stopwatch.StartNew();
+        while (timer.Elapsed < TimeSpan.FromSeconds(180))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.Exists(stateFile))
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(await File.ReadAllTextAsync(stateFile, cancellationToken));
+                    var root = document.RootElement;
+                    if (root.GetProperty("sessionId").GetString() != sessionId)
+                        throw new InvalidDataException("Game-tick extension state has a stale session ID.");
+                    if (root.GetProperty("adapterId").GetString() != FabricGameTickWaitActionAdapter.ExtensionModId ||
+                        root.GetProperty("adapterVersion").GetString() != FabricGameTickWaitActionAdapter.ExtensionVersion)
+                        throw new InvalidDataException("The installed game-tick companion has an incompatible identity or version.");
+                    var port = root.GetProperty("port").GetInt32();
+                    var processId = root.GetProperty("processId").GetInt32();
+                    if (port is < 1 or > 65535 || processId <= 0)
+                        throw new InvalidDataException("Game-tick extension state contains invalid port/process values.");
+                    return new BridgeReadyState(port, processId);
+                }
+                catch (JsonException)
+                {
+                    // State file can be observed during its initial atomic write.
+                }
+            }
+            await Task.Delay(100, cancellationToken);
+        }
+
+        throw new TimeoutException(
+            "The separately installed game-tick companion did not publish its run-scoped endpoint within 180 seconds. Verify that the add-on adapter JAR was installed during Prism provisioning.");
     }
 
     private static void VerifyManagedInstance(string instanceRoot, string instanceId)
@@ -734,6 +813,8 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
         string MinecraftDirectory,
         string BridgeConfigPath,
         string StateFile,
+        string TickConfigPath,
+        string TickStateFile,
         string SessionDirectory,
         string SessionId,
         string Token,
@@ -747,9 +828,11 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
         PreparedBridgeSession prepared,
         Process prismProcess,
         Process gameProcess,
-        HttpClient http) : IBenchmarkRuntimeSession
+        HttpClient http) : IBenchmarkRuntimeSession, IRuntimeExtensionSession
     {
         private bool _stopped;
+        private HttpClient? _gameTickHttp;
+        private readonly SemaphoreSlim _extensionGate = new(1, 1);
         public int? ProcessId => gameProcess.Id;
 
         public Task ResetBeforeExecutionAsync(
@@ -764,6 +847,47 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
             ProcedureActionExecutionContext context,
             CancellationToken cancellationToken) =>
             owner.ExecuteActionAsync(action, context, prepared, http, cancellationToken);
+
+        public async Task<JsonElement> SendExtensionRequestAsync(
+            string extensionId,
+            HttpMethod method,
+            string relativePath,
+            object? body,
+            CancellationToken cancellationToken)
+        {
+            if (extensionId != FabricGameTickWaitActionAdapter.ExtensionId ||
+                method != HttpMethod.Get ||
+                relativePath != "/v1/ticks" ||
+                body is not null)
+            {
+                throw new NotSupportedException(
+                    $"Runtime session does not expose extension route '{extensionId}:{method}:{relativePath}'.");
+            }
+
+            if (_gameTickHttp is null)
+            {
+                await _extensionGate.WaitAsync(cancellationToken);
+                try
+                {
+                    if (_gameTickHttp is null)
+                    {
+                        var state = await WaitForGameTickBridgeStateAsync(
+                            prepared.TickStateFile, prepared.SessionId, cancellationToken);
+                        if (state.ProcessId != gameProcess.Id)
+                            throw new InvalidDataException(
+                                "The game-tick companion endpoint belongs to a different Minecraft process than the active runtime session.");
+                        _gameTickHttp = CreateBridgeClient(state.Port, prepared.Token);
+                    }
+                }
+                finally
+                {
+                    _extensionGate.Release();
+                }
+            }
+
+            return await SendJsonAsync(
+                _gameTickHttp, method, relativePath, null, cancellationToken);
+        }
 
         public async Task<AdapterStopResult> StopAsync(CancellationToken cancellationToken)
         {
@@ -783,6 +907,8 @@ public sealed class PrismFabricClientRuntimeAdapter : IBenchmarkRuntimeAdapter
             }
             catch { }
             http.Dispose();
+            _gameTickHttp?.Dispose();
+            _extensionGate.Dispose();
             gameProcess.Dispose();
             prismProcess.Dispose();
             lock (owner._gate)

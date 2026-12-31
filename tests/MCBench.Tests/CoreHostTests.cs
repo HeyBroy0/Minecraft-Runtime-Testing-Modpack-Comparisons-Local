@@ -69,6 +69,41 @@ public sealed class BenchmarkAdapterRegistryTests
             new BenchmarkAdapterRegistry(runtimeAdapters: [adapter, new TestRuntimeAdapter()]));
     }
 
+    [Fact]
+    public void SupplementalActionAdapterComposesWithExistingRuntimeWithoutReplacingIt()
+    {
+        var runtime = new TestRuntimeAdapter();
+        var actionAdapter = new TestRuntimeActionAdapter();
+        var registry = new BenchmarkAdapterRegistry(runtimeAdapters: [runtime]);
+
+        registry.RegisterActionAdapter(actionAdapter);
+
+        Assert.True(registry.TryGetRuntimeAdapter("prism-fabric-client", out var selectedRuntime));
+        Assert.Same(runtime, selectedRuntime);
+        Assert.True(registry.TryGetRuntimeActionAdapter(
+            "wait-game-ticks", "prism-fabric-client", out var selectedActionAdapter));
+        Assert.Same(actionAdapter, selectedActionAdapter);
+        Assert.True(registry.SupportsAction("wait-game-ticks", "prism-fabric-client"));
+        Assert.Equal(1, registry.RuntimeAdapterCount);
+        Assert.Equal(1, registry.RuntimeActionAdapterCount);
+    }
+
+    private sealed class TestRuntimeActionAdapter : IRuntimeActionAdapter
+    {
+        public string Id => "test-game-tick-extension";
+        public string Version => "0.1.0";
+        public IReadOnlyCollection<string> RuntimeTargets => ["prism-fabric-client"];
+        public IReadOnlyCollection<string> SupportedActions => ["wait-game-ticks"];
+
+        public Task<ProcedureActionResult> ExecuteAsync(
+            ProcedureAction action,
+            ProcedureActionExecutionContext context,
+            IBenchmarkRuntimeSession runtimeSession,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new ProcedureActionResult(
+                action.Id, true, true, "test-action-complete", null, [], []));
+    }
+
     private sealed class TestRuntimeAdapter : IBenchmarkRuntimeAdapter
     {
         public string Id => "test-runtime";

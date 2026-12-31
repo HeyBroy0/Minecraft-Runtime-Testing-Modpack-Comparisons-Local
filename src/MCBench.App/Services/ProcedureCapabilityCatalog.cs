@@ -47,7 +47,7 @@ public static class ProcedureCapabilityCatalog
             ["minecraft.block.assert"] = new("minecraft.block.assert", "implemented", "Verify a block identity, state, or position."),
             ["minecraft.entity.assert"] = new("minecraft.entity.assert", "planned", "Verify an entity type and count."),
             ["minecraft.player.position"] = new("minecraft.player.position", "implemented", "Position the integrated-server player within verified normal block-interaction reach of a target."),
-            ["minecraft.tick.control"] = new("minecraft.tick.control", "planned", "Wait for a bounded number of game ticks and confirm tick progress."),
+            ["minecraft.tick.control"] = new("minecraft.tick.control", "implemented", "Wait for a bounded number of integrated-server game ticks through the separately registered game-tick action adapter."),
             ["minecraft.camera.control"] = new("minecraft.camera.control", "planned", "Apply a named, reproducible camera preset or path."),
             ["minebench.suite"] = new("minebench.suite", "planned", "Run a pinned MineBench suite and import its structured results."),
             ["minebench.custom-suite"] = new("minebench.custom-suite", "planned", "Install and verify an approved custom MineBench suite companion."),

@@ -15,6 +15,7 @@ public sealed class BenchmarkAdapterRegistry
     private readonly Dictionary<string, IBenchmarkRuntimeAdapter> _runtimeByTarget =
         new(StringComparer.Ordinal);
     private readonly Dictionary<(string Action, string Runtime), IWorkloadEngine> _workloadEngines = [];
+    private readonly Dictionary<(string Action, string Runtime), IRuntimeActionAdapter> _runtimeActionAdapters = [];
     private readonly Dictionary<string, IMeasurementProvider> _measurementById =
         new(StringComparer.Ordinal);
 
@@ -33,6 +34,7 @@ public sealed class BenchmarkAdapterRegistry
 
     public int RuntimeAdapterCount => _runtimeByTarget.Values.Distinct().Count();
     public int RuntimeTargetCount => _runtimeByTarget.Count;
+    public int RuntimeActionAdapterCount => _runtimeActionAdapters.Values.Distinct().Count();
     public int WorkloadEngineCount => _workloadEngines.Values.Distinct().Count();
     public int MeasurementProviderCount => _measurementById.Count;
 
@@ -48,6 +50,12 @@ public sealed class BenchmarkAdapterRegistry
         string runtime,
         out IWorkloadEngine? engine) =>
         _workloadEngines.TryGetValue((action, runtime), out engine);
+
+    public bool TryGetRuntimeActionAdapter(
+        string action,
+        string runtime,
+        out IRuntimeActionAdapter? adapter) =>
+        _runtimeActionAdapters.TryGetValue((action, runtime), out adapter);
 
     public bool TryGetMeasurementProvider(
         string providerId,
@@ -77,7 +85,8 @@ public sealed class BenchmarkAdapterRegistry
         if (IsWorkloadEngineAction(action))
             return _workloadEngines.ContainsKey((action, runtime));
 
-        return runtimeAdapter.SupportedActions.Contains(action, StringComparer.Ordinal);
+        return _runtimeActionAdapters.ContainsKey((action, runtime)) ||
+               runtimeAdapter.SupportedActions.Contains(action, StringComparer.Ordinal);
     }
 
     public void RegisterRuntimeAdapter(IBenchmarkRuntimeAdapter adapter)
@@ -102,6 +111,36 @@ public sealed class BenchmarkAdapterRegistry
             if (IsWorkloadEngineAction(action))
                 throw new InvalidOperationException(
                     $"Runtime adapter '{adapter.Id}' cannot claim '{action}'; workload engines own run-* actions.");
+        }
+    }
+
+    public void RegisterActionAdapter(IRuntimeActionAdapter adapter)
+    {
+        ArgumentNullException.ThrowIfNull(adapter);
+        ValidateIdentity(adapter.Id, adapter.Version, "runtime action adapter");
+        if (adapter.RuntimeTargets.Count == 0 || adapter.SupportedActions.Count == 0)
+            throw new InvalidOperationException(
+                $"Runtime action adapter '{adapter.Id}' must declare runtime targets and actions.");
+
+        foreach (var runtime in adapter.RuntimeTargets.Distinct(StringComparer.Ordinal))
+        {
+            if (!ImportPlanService.SupportedRuntimes.Contains(runtime))
+                throw new InvalidOperationException(
+                    $"Runtime action adapter '{adapter.Id}' declares unsupported target '{runtime}'.");
+            if (!_runtimeByTarget.ContainsKey(runtime))
+                throw new InvalidOperationException(
+                    $"Runtime action adapter '{adapter.Id}' requires a lifecycle adapter for '{runtime}' to be registered first.");
+
+            foreach (var action in adapter.SupportedActions.Distinct(StringComparer.Ordinal))
+            {
+                ValidateAction(action, adapter.Id);
+                if (IsWorkloadEngineAction(action))
+                    throw new InvalidOperationException(
+                        $"Runtime action adapter '{adapter.Id}' cannot claim workload-engine action '{action}'.");
+                if (!_runtimeActionAdapters.TryAdd((action, runtime), adapter))
+                    throw new InvalidOperationException(
+                        $"A runtime action adapter already handles '{action}' on '{runtime}'.");
+            }
         }
     }
 

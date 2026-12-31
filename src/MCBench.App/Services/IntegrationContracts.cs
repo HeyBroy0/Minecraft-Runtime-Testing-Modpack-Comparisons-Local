@@ -1,3 +1,5 @@
+using System.Net.Http;
+using System.Text.Json;
 using MCBench.Models;
 
 namespace MCBench.Services;
@@ -25,6 +27,39 @@ public interface IBenchmarkRuntimeAdapter
 
     Task<IBenchmarkRuntimeSession> StartAsync(
         RuntimeAdapterStartContext context,
+        CancellationToken cancellationToken);
+}
+
+
+/// <summary>
+/// Contributes a narrow set of typed actions to an already registered runtime. Multiple
+/// action adapters may cooperate on the same runtime without competing for process lifecycle.
+/// </summary>
+public interface IRuntimeActionAdapter
+{
+    string Id { get; }
+    string Version { get; }
+    IReadOnlyCollection<string> RuntimeTargets { get; }
+    IReadOnlyCollection<string> SupportedActions { get; }
+
+    Task<ProcedureActionResult> ExecuteAsync(
+        ProcedureAction action,
+        ProcedureActionExecutionContext context,
+        IBenchmarkRuntimeSession runtimeSession,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// A runtime session may expose authenticated, run-scoped channels belonging to installed
+/// companion adapters. Endpoint IDs and routes are validated by the runtime session.
+/// </summary>
+public interface IRuntimeExtensionSession
+{
+    Task<JsonElement> SendExtensionRequestAsync(
+        string extensionId,
+        HttpMethod method,
+        string relativePath,
+        object? body,
         CancellationToken cancellationToken);
 }
 
