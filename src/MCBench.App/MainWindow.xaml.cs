@@ -140,6 +140,8 @@ public partial class MainWindow : Window
         PrismStatusText.Foreground = configured
             ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 121, 78))
             : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(154, 101, 0));
+        if (_selectedImportPlan is not null)
+            ProvisionImportPlanButton.IsEnabled = CanProvisionImportPlan(_selectedImportPlan) && _runCancellation is null;
         UpdateRunAvailability();
     }
 
@@ -195,6 +197,7 @@ public partial class MainWindow : Window
             _selectedImportPlanPath = null;
             _selectedImportPlan = null;
             ImportPlanSelectionText.Text = "No valid Import Plan selected.";
+            ProvisionImportPlanButton.IsEnabled = false;
             PreviewImportPlanButton.IsEnabled = false;
             RunImportPlanButton.IsEnabled = false;
             return;
@@ -203,12 +206,179 @@ public partial class MainWindow : Window
         _selectedImportPlanPath = path;
         _selectedImportPlan = result.Plan;
         PreviewImportPlanButton.IsEnabled = true;
+        ProvisionImportPlanButton.IsEnabled = CanProvisionImportPlan(result.Plan) && _runCancellation is null;
         var preflight = _procedureExecutionCoordinator.Preflight(result.Plan);
         RunImportPlanButton.IsEnabled = preflight.IsRunnable && _runCancellation is null;
-        ImportPlanSelectionText.Text = preflight.IsRunnable
+        var assigned = result.Plan.Candidates.Count(candidate => !string.IsNullOrWhiteSpace(candidate.PrismInstanceId));
+        var provisionState = CanProvisionImportPlan(result.Plan)
+            ? assigned == result.Plan.Candidates.Count
+                ? $"Prism instances assigned: {assigned}/{result.Plan.Candidates.Count}; re-verify or reuse them."
+                : $"Prism provisioning available: {assigned}/{result.Plan.Candidates.Count} candidates already assigned."
+            : "Prism provisioning unavailable for this plan/runtime or current Prism configuration.";
+        ImportPlanSelectionText.Text = (preflight.IsRunnable
             ? $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; all required integrations are available."
             : $"Selected: {Path.GetFileName(path)} — structurally valid; {result.ScheduledExecutions:N0} scheduled executions; " +
-              $"{result.MissingCapabilities.Count} missing capabilities; {preflight.MissingAdapters.Count} missing adapter/action registrations.";
+              $"{result.MissingCapabilities.Count} missing capabilities; {preflight.MissingAdapters.Count} missing adapter/action registrations.") +
+              Environment.NewLine + provisionState;
+    }
+
+    private string GetImportSourceDirectory()
+    {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var downloads = string.IsNullOrWhiteSpace(userProfile)
+            ? ""
+            : Path.Combine(userProfile, "Downloads");
+        if (!string.IsNullOrWhiteSpace(downloads) && Directory.Exists(downloads))
+            return downloads;
+
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (!string.IsNullOrWhiteSpace(documents) && Directory.Exists(documents))
+            return documents;
+
+        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (!string.IsNullOrWhiteSpace(desktop) && Directory.Exists(desktop))
+            return desktop;
+
+        return _paths.ApplicationDirectory;
+    }
+
+    private bool CanProvisionImportPlan(ImportPlan plan)
+    {
+        return plan.Candidates.Count is >= 1 and <= 4 &&
+               plan.Target.MinecraftVersion == "26.3" &&
+               plan.Target.JavaMajor == 25 &&
+               !string.IsNullOrWhiteSpace(plan.Target.FabricLoaderVersion) &&
+               plan.Candidates.All(candidate => candidate.Runtime == "prism-fabric-client") &&
+               File.Exists(PrismPathTextBox.Text.Trim());
+    }
+
+    private void SaveProvisionedImportPlanSnapshot(ImportPlan plan, string sourcePath)
+    {
+        if (!plan.Candidates.Any(candidate => !string.IsNullOrWhiteSpace(candidate.PrismInstanceId)))
+            return;
+
+        var snapshotPath = _importPlanService.SaveProvisionedPlan(plan, _paths.PlansDirectory);
+        var validation = _importPlanService.LoadAndValidate(snapshotPath);
+        if (!validation.IsValid || validation.Plan is null)
+            throw new InvalidDataException(
+                "Prism instance IDs were assigned, but the saved Import Plan snapshot did not validate: " +
+                string.Join(" ", validation.Errors));
+
+        SetSelectedImportPlan(snapshotPath, validation);
+        AddActivity($"Saved provisioned Import Plan snapshot from '{Path.GetFileName(sourcePath)}': {Path.GetFileName(snapshotPath)}.");
+    }
+
+    private async void ProvisionImportPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (_runCancellation is not null || _selectedImportPlan is null || _selectedImportPlanPath is null)
+            return;
+
+        var sourcePath = _selectedImportPlanPath;
+        var validation = _importPlanService.LoadAndValidate(sourcePath);
+        SetSelectedImportPlan(sourcePath, validation);
+        if (!validation.IsValid || validation.Plan is null ||
+            !CanProvisionImportPlan(validation.Plan))
+        {
+            MessageBox.Show(this,
+                "Select a valid Import Plan with 1-4 Prism/Fabric client candidates, a pinned Fabric Loader, Minecraft 26.3 / Java 25, and a configured PrismLauncher.exe.",
+                "Cannot provision Import Plan candidates", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var plan = validation.Plan;
+        var candidates = string.Join(Environment.NewLine, plan.Candidates.Select(candidate =>
+        {
+            var mods = candidate.Mods.Count == 0
+                ? "clean Fabric (no third-party mods)"
+                : string.Join(", ", candidate.Mods.Take(8).Select(mod => $"{mod.Project}@{mod.Version}")) +
+                  (candidate.Mods.Count > 8 ? $", and {candidate.Mods.Count - 8} more" : "");
+            return $"• {candidate.Name} [{candidate.Id}] — {mods}" +
+                   (string.IsNullOrWhiteSpace(candidate.PrismInstanceId)
+                       ? " — new instance"
+                       : $" — verify/reuse Prism instance '{candidate.PrismInstanceId}'");
+        }));
+
+        var confirmation =
+            $"MCBench will provision or verify {plan.Candidates.Count} Prism/Fabric client candidate(s).\n\n" +
+            $"Minecraft: {plan.Target.MinecraftVersion}\nFabric Loader: {plan.Target.FabricLoaderVersion}\n" +
+            $"Java major required: {plan.Target.JavaMajor}\nPrism data directory: {_paths.PrismDataDirectory}\n\n" +
+            candidates + "\n\n" +
+            "Prism will download Minecraft, Fabric, and any pinned Modrinth dependencies. Java 25 must already be available/configured in Prism. " +
+            "Existing instances are never overwritten or deleted. This operation only prepares the candidate instances; it does not open the world, toggle the lever, or run the benchmark. Continue?";
+        if (MessageBox.Show(this, confirmation, "Provision Import Plan candidates",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        _runCancellation = new CancellationTokenSource();
+        ProvisionImportPlanButton.IsEnabled = false;
+        PreviewImportPlanButton.IsEnabled = false;
+        RunImportPlanButton.IsEnabled = false;
+        ProvisionInstancesButton.IsEnabled = false;
+        RunBenchmarkButton.IsEnabled = false;
+        CancelBenchmarkButton.IsEnabled = true;
+        AddActivity($"Provisioning {plan.Candidates.Count} Prism candidate(s) for Import Plan '{plan.Plan.Name}'.");
+
+        try
+        {
+            var progress = new Progress<string>(AddActivity);
+            var instances = await _instanceProvisioner.ProvisionAsync(
+                plan, PrismPathTextBox.Text.Trim(), progress, _runCancellation.Token);
+
+            var snapshotPath = _importPlanService.SaveProvisionedPlan(plan, _paths.PlansDirectory);
+            var snapshotValidation = _importPlanService.LoadAndValidate(snapshotPath);
+            if (!snapshotValidation.IsValid || snapshotValidation.Plan is null)
+                throw new InvalidDataException(
+                    "Instances were provisioned, but the saved Import Plan snapshot failed validation: " +
+                    string.Join(" ", snapshotValidation.Errors));
+
+            SetSelectedImportPlan(snapshotPath, snapshotValidation);
+            AddActivity($"Provisioned and verified {instances.Count} Prism candidate instance(s).");
+            MessageBox.Show(this,
+                $"Provisioned and verified {instances.Count} Prism candidate instance(s).\n\n" +
+                string.Join(Environment.NewLine, instances.Select((instance, index) =>
+                    $"{plan.Candidates[index].Name}: {instance.Id}")) +
+                $"\n\nA new Import Plan snapshot containing the instance IDs was saved to:\n{snapshotPath}\n\n" +
+                "The Run Import Plan button remains disabled until the Prism/Fabric runtime adapter and required in-game action handlers are implemented.",
+                "Prism candidates ready", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException)
+        {
+            try { SaveProvisionedImportPlanSnapshot(plan, sourcePath); }
+            catch (Exception saveError) { AddActivity($"Could not save partial Prism instance checkpoint: {saveError.Message}"); }
+            AddActivity("Import Plan Prism provisioning cancelled. Any instances already created were left untouched.");
+            MessageBox.Show(this,
+                "Provisioning was cancelled. Any Prism instances already created were left untouched. " +
+                "A local Import Plan snapshot was saved if Prism had assigned any candidate instance IDs.",
+                "Provisioning cancelled", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            try { SaveProvisionedImportPlanSnapshot(plan, sourcePath); }
+            catch (Exception saveError) { AddActivity($"Could not save partial Prism instance checkpoint: {saveError.Message}"); }
+            AddActivity($"Import Plan Prism provisioning failed: {ex.Message}");
+            MessageBox.Show(this,
+                ex.Message + "\n\nAny Prism instances already created were left untouched. " +
+                "Review the selected Prism profile before retrying.",
+                "Prism provisioning failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _runCancellation.Dispose();
+            _runCancellation = null;
+            CancelBenchmarkButton.IsEnabled = false;
+            if (_selectedImportPlanPath is not null && File.Exists(_selectedImportPlanPath))
+            {
+                var refreshed = _importPlanService.LoadAndValidate(_selectedImportPlanPath);
+                SetSelectedImportPlan(_selectedImportPlanPath, refreshed);
+            }
+            else
+            {
+                ProvisionImportPlanButton.IsEnabled = false;
+                PreviewImportPlanButton.IsEnabled = false;
+                RunImportPlanButton.IsEnabled = false;
+            }
+            UpdateRunAvailability();
+        }
     }
 
     private void ValidateImportPlan_Click(object sender, RoutedEventArgs e)
@@ -259,7 +429,7 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog
         {
             Title = "Import a complete MCBench Experiment Bundle",
-            InitialDirectory = _paths.ExperimentsDirectory,
+            InitialDirectory = GetImportSourceDirectory(),
             Filter = "MCBench Experiment Bundles (*.mcbundle.zip;*.zip)|*.mcbundle.zip;*.zip",
             CheckFileExists = true
         };
@@ -300,7 +470,7 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog
         {
             Title = "Import a separately versioned MCBench Adapter Package",
-            InitialDirectory = _paths.AdaptersDirectory,
+            InitialDirectory = GetImportSourceDirectory(),
             Filter = "MCBench Adapter Packages (*.zip)|*.zip",
             CheckFileExists = true
         };
@@ -331,7 +501,7 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog
         {
             Title = "Import a declarative MCBench Procedure package",
-            InitialDirectory = _paths.ProceduresDirectory,
+            InitialDirectory = GetImportSourceDirectory(),
             Filter = "MCBench Procedure packages (*.zip)|*.zip",
             CheckFileExists = true
         };
@@ -1011,7 +1181,7 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog
         {
             Title = "Import a data-only MCBench module package",
-            InitialDirectory = _paths.ModulesDirectory,
+            InitialDirectory = GetImportSourceDirectory(),
             Filter = "MCBench module packages (*.zip)|*.zip",
             CheckFileExists = true
         };

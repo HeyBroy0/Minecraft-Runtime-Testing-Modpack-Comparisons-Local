@@ -213,6 +213,13 @@ public sealed class ExperimentBundleTests
             var installedBundle = Assert.Single(bundleService.GetInstalledBundles());
             Assert.True(installedBundle.PlanStructurallyValid);
             Assert.Contains("not executable", installedBundle.RuntimeStatus, StringComparison.OrdinalIgnoreCase);
+
+            var provisionedPlan = planService.LoadAndValidate(imported.ImportPlanPath).Plan!;
+            provisionedPlan.Candidates[0].PrismInstanceId = "mcbench-test-client";
+            var snapshotPath = planService.SaveProvisionedPlan(provisionedPlan, paths.PlansDirectory);
+            var snapshot = planService.LoadAndValidate(snapshotPath);
+            Assert.True(snapshot.IsValid);
+            Assert.Equal("mcbench-test-client", Assert.Single(snapshot.Plan!.Candidates).PrismInstanceId);
         }
         finally
         {

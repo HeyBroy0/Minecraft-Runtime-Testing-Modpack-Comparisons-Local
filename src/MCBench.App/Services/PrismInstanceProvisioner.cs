@@ -16,18 +16,103 @@ public sealed class PrismInstanceProvisioner(
     private static readonly TimeSpan ImportTimeout = TimeSpan.FromMinutes(8);
     private static readonly TimeSpan FileVerificationTimeout = TimeSpan.FromMinutes(8);
 
-    public async Task<IReadOnlyList<PrismInstanceInfo>> ProvisionAsync(
+    public Task<IReadOnlyList<PrismInstanceInfo>> ProvisionAsync(
         BenchmarkPlan plan,
         string prismExecutablePath,
         IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        ProvisionCoreAsync(plan, prismExecutablePath, allowSingleVariant: false, progress, cancellationToken);
+
+    /// <summary>
+    /// Provisions Prism/Fabric client candidates from a new Import Plan. It deliberately does not
+    /// execute Procedures: provisioning only creates/verifies the candidate runtime environment.
+    /// </summary>
+    public async Task<IReadOnlyList<PrismInstanceInfo>> ProvisionAsync(
+        ImportPlan plan,
+        string prismExecutablePath,
+        IProgress<string>? progress = null,
         CancellationToken cancellationToken = default)
+    {
+        if (plan.Candidates.Count is < 1 or > 4)
+            throw new InvalidOperationException("Import Plan Prism provisioning currently supports 1 to 4 client candidates.");
+        if (plan.Target.MinecraftVersion != "26.3" || plan.Target.JavaMajor != 25)
+            throw new InvalidOperationException("Import Plan provisioning currently requires Minecraft 26.3 and Java 25.");
+        if (string.IsNullOrWhiteSpace(plan.Target.FabricLoaderVersion))
+            throw new InvalidOperationException("Pin target.fabricLoaderVersion before provisioning.");
+        var unsupported = plan.Candidates
+            .Where(candidate => candidate.Runtime != "prism-fabric-client")
+            .Select(candidate => $"{candidate.Id} ({candidate.Runtime})")
+            .ToArray();
+        if (unsupported.Length > 0)
+            throw new NotSupportedException(
+                "This provisioning path currently creates Prism/Fabric client instances only. Unsupported candidates: " +
+                string.Join(", ", unsupported));
+
+        var provisioningPlan = new BenchmarkPlan
+        {
+            Schema = "mcbench/v1",
+            Benchmark = new BenchmarkDefinition
+            {
+                Id = plan.Plan.Id,
+                Name = plan.Plan.Name,
+                MinecraftVersion = plan.Target.MinecraftVersion,
+                Loader = "fabric",
+                FabricLoaderVersion = plan.Target.FabricLoaderVersion,
+                JavaMajor = plan.Target.JavaMajor
+            },
+            Environment = new EnvironmentDefinition
+            {
+                Client = false,
+                Server = false,
+                Network = false,
+                ProcessObservation = true,
+                Execution = "sequential"
+            },
+            Variants = plan.Candidates.Select(candidate => new BenchmarkVariant
+            {
+                Id = candidate.Id,
+                Name = candidate.Name,
+                PrismInstanceId = candidate.PrismInstanceId ?? "",
+                Mods = candidate.Mods
+            }).ToList()
+        };
+
+        IReadOnlyList<PrismInstanceInfo> instances;
+        try
+        {
+            instances = await ProvisionCoreAsync(
+                provisioningPlan, prismExecutablePath, allowSingleVariant: true,
+                progress, cancellationToken);
+        }
+        catch
+        {
+            // Preserve instance IDs for variants Prism successfully created before a later variant failed.
+            for (var i = 0; i < plan.Candidates.Count; i++)
+                plan.Candidates[i].PrismInstanceId = provisioningPlan.Variants[i].PrismInstanceId;
+            throw;
+        }
+
+        for (var i = 0; i < plan.Candidates.Count; i++)
+            plan.Candidates[i].PrismInstanceId = instances[i].Id;
+        return instances;
+    }
+
+    private async Task<IReadOnlyList<PrismInstanceInfo>> ProvisionCoreAsync(
+        BenchmarkPlan plan,
+        string prismExecutablePath,
+        bool allowSingleVariant,
+        IProgress<string>? progress,
+        CancellationToken cancellationToken)
     {
         using var provisioningBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         provisioningBudget.CancelAfter(TimeSpan.FromMinutes(30));
         cancellationToken = provisioningBudget.Token;
 
-        if (plan.Variants.Count is < 2 or > 4)
-            throw new InvalidOperationException("Automated provisioning supports 2 to 4 variants.");
+        var minimumVariants = allowSingleVariant ? 1 : 2;
+        if (plan.Variants.Count < minimumVariants || plan.Variants.Count > 4)
+            throw new InvalidOperationException(allowSingleVariant
+                ? "Import Plan provisioning supports 1 to 4 Prism candidates."
+                : "Legacy comparison-plan provisioning supports 2 to 4 variants.");
         if (string.IsNullOrWhiteSpace(plan.Benchmark.FabricLoaderVersion))
             throw new InvalidOperationException("Pin benchmark.fabricLoaderVersion in the repository plan before provisioning.");
 

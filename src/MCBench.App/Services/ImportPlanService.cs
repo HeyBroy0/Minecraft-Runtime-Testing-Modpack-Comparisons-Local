@@ -221,6 +221,28 @@ public sealed class ImportPlanService(ProcedureRegistry procedures)
             missingCapabilities.OrderBy(x => x, StringComparer.Ordinal).ToArray());
     }
 
+    /// <summary>
+    /// Writes a separate local snapshot after Prism has assigned instance IDs. The imported
+    /// bundle plan remains unchanged; the provisioned snapshot is the plan MCBench should reopen.
+    /// </summary>
+    public string SaveProvisionedPlan(ImportPlan plan, string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var serializer = new SerializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+        var yaml = serializer.Serialize(plan);
+        if (System.Text.Encoding.UTF8.GetByteCount(yaml) > MaximumPlanBytes)
+            throw new InvalidDataException("Provisioned Import Plan exceeds the 4 MiB safety limit.");
+
+        var safeId = Regex.Replace(plan.Plan.Id, @"[^A-Za-z0-9._-]", "-");
+        var path = Path.Combine(
+            directory,
+            $"provisioned-{safeId}-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.yaml");
+        File.WriteAllText(path, yaml, new System.Text.UTF8Encoding(false));
+        return path;
+    }
+
     private static ImportPlanValidationResult Failure(string error) =>
         new(null, [error], [], 0, []);
 }
