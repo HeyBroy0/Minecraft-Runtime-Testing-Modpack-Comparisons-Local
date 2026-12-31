@@ -6,30 +6,29 @@
 |---|---|
 | Fixture ID | `redstone.fastest-piston-extender` |
 | Category | Redstone / piston / moving-block burst |
-| World archive | `Fastest piston extender.zip` |
-| Source world name | `Fastest piston extender` |
+| Active world archive | `Fastest piston extender(1).zip` |
+| Original archive | `Fastest piston extender.zip` |
 | Edition | Java Edition |
 | Target test version | Minecraft 26.3 |
-| Source archive size | 4,170,936 bytes |
-| Source archive SHA-256 | `50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da` |
-| Source `level.dat` version | 1.19.4; data version 3337 |
-| Target 26.3 data version | 5023 |
-| Current fixture status | `needs-world-migration` |
+| Active archive size | 4,272,951 bytes |
+| Active archive SHA-256 | `7b5a55339aa69f4a3c1d4bb69ab1d79c80447de87589515db117d76fcbe77c4a` |
+| Active `level.dat` version | 26.3; data version 5023 |
+| Original archive SHA-256 | `50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da` |
+| Original `level.dat` version | 1.19.4; data version 3337 |
+| Fixture status | `needs-validation` |
 
-The source archive is the user's supplied world. The user reports that the contraption operates identically in 26.3. The archive itself, however, still contains 1.19.4 version metadata and the pre-26.1 world-folder layout. That explains why the world list can continue to show an old-world warning. The archive has not yet been confirmed as saved by 26.3.
+The new upload is the active 26.3 fixture. Inspection of its compressed `level.dat` confirms `Version.Name=26.3` and `DataVersion=5023`. Its archive also contains the updated world-folder layout. The original 1.19.4 archive remains separate and immutable for provenance; do not use it for new 26.3 benchmark runs.
 
-**Do not edit only `DataVersion` or `Version.Id` in `level.dat`.** Minecraft 26.1 introduced a world-folder migration, so changing those fields does not perform the required conversion. See the [fixture documentation standard](../README.md#required-runbook-sections) and Mojang's [26.3 release notes](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-3).
+The user reports that the machine behaves the same in 26.3, with the same lever, block coordinates, and timings. That operator confirmation is recorded here. The archive metadata has been inspected in this workflow, but I have not independently launched the world or operated the lever in Minecraft.
 
-## Upgrade the working copy
+## Version and archive handling
 
-1. Keep the source ZIP unchanged as the immutable reference. Verify its SHA-256 against the value above.
-2. Extract a copy of the world into the saves folder of the Prism instance that runs Minecraft 26.3. Do not use the source folder as the working copy.
-3. Start that instance and select the old world. Use Minecraft's own world-upgrade/backup flow. Keep a separate backup of the original.
-4. Enter the world, inspect the lever, the starting/ending positions, and the whole mechanism. Save and exit normally.
-5. Re-open the migrated copy. Confirm the old-world warning is gone and that the mechanism still passes the control checks below.
-6. Package the migrated copy separately. Record its new archive SHA-256 and the Minecraft version used to save it. Do not replace the original source archive.
+Migration is no longer outstanding for the active fixture archive. Keep both archives:
 
-A 26.3 save is a one-way format change for older game versions; retain the untouched source for recovery and comparison.
+- **Original source:** `Fastest piston extender.zip`, SHA-256 `50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da`.
+- **Active 26.3 fixture:** `Fastest piston extender(1).zip`, SHA-256 `7b5a55339aa69f4a3c1d4bb69ab1d79c80447de87589515db117d76fcbe77c4a`.
+
+The active fixture should be treated as immutable. Create a fresh working copy for each independent observation or paired comparison block. Record the active fixture hash in every run result. If it is ever opened and saved again, compute and record the new archive hash rather than silently replacing the provenance value.
 
 ## Physical controls and expected behavior
 
@@ -47,7 +46,7 @@ The diamond block travels 100 blocks along the Z axis.
 
 1. Confirm the lever is OFF and the diamond block is at `(24, -30, 16)`.
 2. Toggle the lever ON once.
-3. The diamond block reaches `(24, -30, 116)` after **exactly 1 game tick**, according to the fixture specification.
+3. The diamond block reaches `(24, -30, 116)` after **exactly 1 game tick**, according to the fixture specification and user confirmation.
 4. Record the trigger event, completion tick, client frame-time trace, and available server tick telemetry.
 
 ### Hold before retraction
@@ -66,7 +65,7 @@ At the normal 20 TPS reference rate, one tick is nominally 50 ms, the 8-tick hol
 
 For each independent observation:
 
-1. Create a fresh working copy from the same migrated 26.3 fixture snapshot. Do not reuse a world left in an unknown state by a previous run.
+1. Create a fresh working copy from the active 26.3 fixture archive. Do not reuse a world left in an unknown state by a previous run.
 2. Confirm the world has loaded the mechanism's chunks, the lever is OFF, and the diamond block is at the start coordinate.
 3. Apply the same client settings, camera pose, render distance, simulation distance, window size, and focus state for every comparison arm.
 4. Capture a short idle reference period before touching the lever.
@@ -75,11 +74,11 @@ For each independent observation:
 7. Toggle OFF once. Mark the retraction start and observe the 300-tick return.
 8. Confirm the diamond block is back at the start and the lever is OFF. Save/close the working copy or discard it and clone again before the next independent observation.
 
-If the lever's initial state, block start position, expected extension, or reset result cannot be verified, mark the run invalid. Do not attempt to recover by repeatedly toggling the lever; discard that working copy and start from the immutable fixture snapshot.
+If the lever's initial state, block start position, expected extension, or reset result cannot be verified, mark the run invalid. Do not attempt to recover by repeatedly toggling the lever; discard that working copy and start from the immutable active fixture archive.
 
 ## What this workload is intended to measure
 
-This fixture is designed to expose the cost of a short, dense redstone/piston update burst and the visible client stall that may coincide with it. The user reports that the PC can freeze for roughly half a second during extension; treat that as an observation to quantify, not as an expected benchmark result.
+This fixture is designed to expose the cost of a short, dense redstone/piston update burst and the visible client stall that may coincide with it. The user reports that the PC can freeze for roughly half a second during extension; treat this as an observation to quantify, not as an expected benchmark result.
 
 Capture and report these dimensions separately:
 
@@ -116,14 +115,12 @@ The adapter must use state checks rather than blind toggles. It must stop and ma
 
 ## Known limitations and validation checklist
 
-- [ ] A 26.3-upgraded copy exists and has a separately recorded SHA-256.
-- [ ] Reopening the upgraded copy in 26.3 no longer shows the old-world warning.
-- [ ] Lever coordinate and starting state are confirmed in the upgraded copy.
-- [ ] Extension reaches the specified destination after one game tick.
-- [ ] Lever may be switched OFF after the chosen 8-tick hold.
-- [ ] Retraction returns the block to the specified start over 300 game ticks.
+- [x] Active archive's `level.dat` identifies Minecraft 26.3 / data version 5023.
+- [x] Active archive hash is recorded separately from the original 1.19.4 source archive.
+- [x] User confirms same machine behavior, block positions, and timings in 26.3.
+- [ ] Exact control cycle rechecked from a pristine 26.3 working copy under the benchmark procedure.
 - [ ] Camera pose and client settings are recorded.
-- [ ] A fresh-world reset is repeatable.
+- [ ] Fresh-world reset is repeatable and recorded.
 - [ ] At least one complete automated input/result-validation cycle has passed before this fixture is marked `ready-automated`.
 
-Until the migration and checks are complete, keep the fixture status at `needs-world-migration`. Once the world is upgraded but still requires a manual lever/camera, use `ready-manual` only after validating the procedure.
+Keep the fixture at `needs-validation` until the camera, fresh-copy reset, and formal run-procedure checks are recorded. It may be run manually for exploratory measurements with the operator noting the camera state, but those runs should not be treated as fully reproducible campaign data.
