@@ -128,3 +128,24 @@ Implemented on `work/safe-benchmark-runner`:
 **Not implemented yet:** this build intentionally registers zero runtime adapters, zero workload engines, and zero measurement providers. Therefore the new coordinator has no runnable Minecraft integrations to dispatch. The legacy process-observation runner remains available separately. The next implementation slice should be a single end-to-end Prism/Fabric client adapter with the MineBench workload engine and PresentMon provider, followed by repeatable fixture controls and then server/runtime adapters.
 
 The prior Windows Actions run for commit `4aa69567e8eee1314c83f1e7f2311785f42ed425` completed restore, build, and portable x64 publish successfully. The current host-contract/coordinator changes require a fresh CI run; do not infer that they compile until that run completes.
+
+
+## 2026-12-31 follow-up — durable Import Plan run state and core tests
+
+The application now persists Import Plan lifecycle state in the existing SQLite database:
+
+- A run is inserted with `running` status before the execution schedule begins.
+- Completion records terminal status, completion time, execution counts, valid-execution count, and warning count.
+- On startup, any prior run still marked `running` is changed to `interrupted`. The run directory and raw execution artifacts are retained; MCBench does not attempt to resume a partially completed benchmark automatically.
+- The WPF workbench shows the eight most recent Import Plan runs and their status.
+
+A new `tests/MCBench.Tests` project exercises SQLite run-history transitions and adapter-registry routing/duplicate-owner rejection. The Windows Actions workflow now runs these tests after compiling the application and before portable publishing.
+
+**Still outstanding in the core app:** richer live run-state/progress UI, per-execution checkpoint/recovery controls, settings and integration diagnostics, result browsing/export, test coverage for coordinator cancellation and provider cleanup, and automated end-to-end tests with a deterministic runtime. The new tests verify the database and registry foundations only; they do not claim a Minecraft benchmark can run.
+
+**Next validation sequence:**
+1. Confirm Windows build, test project restore, and test pass in Actions.
+2. Add a deterministic synthetic runtime/engine/provider test fixture and exercise the coordinator end-to-end without launching Minecraft.
+3. Add the first reviewed real integration in a small scope (Prism/Fabric client launch and readiness), then a MineBench scene with PresentMon capture.
+4. Run a disposable clean-world smoke test, inspect raw logs/metrics, verify graceful shutdown and artifact hashes, then repeat with a second candidate.
+5. Only after that, add fixture interaction/camera controls and expand to server/network adapters.
