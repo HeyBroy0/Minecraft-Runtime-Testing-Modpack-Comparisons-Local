@@ -131,21 +131,8 @@ public sealed class ExperimentBundleService(
             !entries.ContainsKey(manifest.ImportPlanPath))
             throw new InvalidDataException("Bundle references an adapter manifest, procedure manifest, or Import Plan file that is missing.");
 
-        var expected = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "bundle.json", "README.md", manifest.AdapterManifestPath,
-            manifest.ProcedureManifestPath, manifest.ImportPlanPath
-        };
-        foreach (var fixture in manifest.FixturePaths)
-            expected.Add(fixture);
-        if (entries.Keys.Any(name => !expected.Contains(name)))
-            throw new InvalidDataException("Bundle contains an undeclared file. Only bundle.json, README.md, the three component files, and declared fixtures are accepted.");
-        if (manifest.FixturePaths.Any(path => !entries.ContainsKey(path)))
-            throw new InvalidDataException("Bundle is missing a fixture declared in bundle.json.");
-
         var adapterJson = ReadUtf8(entries[manifest.AdapterManifestPath], 128 * 1024);
-        var procedureJson = ReadUtf8(entries[manifest.ProcedureManifestPath], 1024 * 1024);
-        var planYaml = ReadUtf8(entries[manifest.ImportPlanPath], 4 * 1024 * 1024);
+        string? adapterArtifactEntryPath = null;
         using (var adapterDocument = JsonDocument.Parse(adapterJson))
         {
             var root = adapterDocument.RootElement;
@@ -154,7 +141,42 @@ public sealed class ExperimentBundleService(
                 !root.TryGetProperty("version", out var adapterVersionElement) ||
                 adapterVersionElement.GetString() != manifest.Version)
                 throw new InvalidDataException("Adapter identity and version must match the enclosing Experiment Bundle.");
+
+            if (root.TryGetProperty("artifact", out var artifactElement) &&
+                artifactElement.ValueKind != JsonValueKind.Null)
+            {
+                var expectedArtifactFile = $"artifacts/{manifest.Id}.adapter.jar";
+                if (artifactElement.ValueKind != JsonValueKind.Object ||
+                    !artifactElement.TryGetProperty("file", out var artifactFileElement) ||
+                    artifactFileElement.ValueKind != JsonValueKind.String ||
+                    !string.Equals(artifactFileElement.GetString(), expectedArtifactFile, StringComparison.Ordinal))
+                    throw new InvalidDataException(
+                        $"The adapter companion artifact must be declared at '{expectedArtifactFile}'.");
+                adapterArtifactEntryPath = "adapter/" + expectedArtifactFile;
+            }
         }
+
+        var expected = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "bundle.json", "README.md", manifest.AdapterManifestPath,
+            manifest.ProcedureManifestPath, manifest.ImportPlanPath
+        };
+        if (adapterArtifactEntryPath is not null)
+            expected.Add(adapterArtifactEntryPath);
+        foreach (var fixture in manifest.FixturePaths)
+            expected.Add(fixture);
+        if (entries.Keys.Any(name => !expected.Contains(name)))
+            throw new InvalidDataException("Bundle contains an undeclared file. Only bundle.json, README.md, the component files, an adapter-declared companion artifact, and declared fixtures are accepted.");
+        if (manifest.FixturePaths.Any(path => !entries.ContainsKey(path)))
+            throw new InvalidDataException("Bundle is missing a fixture declared in bundle.json.");
+        if (adapterArtifactEntryPath is not null && !entries.ContainsKey(adapterArtifactEntryPath))
+            throw new InvalidDataException($"Bundle is missing the adapter companion artifact '{adapterArtifactEntryPath}'.");
+        if (adapterArtifactEntryPath is null &&
+            entries.Keys.Any(name => name.StartsWith("adapter/artifacts/", StringComparison.Ordinal)))
+            throw new InvalidDataException("Bundle contains an adapter artifact that is not declared in adapter/adapter.json.");
+
+        var procedureJson = ReadUtf8(entries[manifest.ProcedureManifestPath], 1024 * 1024);
+        var planYaml = ReadUtf8(entries[manifest.ImportPlanPath], 4 * 1024 * 1024);
         using (var procedureDocument = JsonDocument.Parse(procedureJson))
         {
             var root = procedureDocument.RootElement;
@@ -190,7 +212,8 @@ public sealed class ExperimentBundleService(
             using (var output = ZipFile.Open(adapterZip, ZipArchiveMode.Create))
             {
                 WriteEntry(output, "adapter.json", Encoding.UTF8.GetBytes(adapterJson));
-                if (entries.TryGetValue($"adapter/artifacts/{adapterId}.jar", out var adapterArtifact))
+                if (adapterArtifactEntryPath is not null &&
+                    entries.TryGetValue(adapterArtifactEntryPath, out var adapterArtifact))
                     CopyEntry(adapterArtifact, output, $"artifacts/{adapterId}.jar");
             }
 

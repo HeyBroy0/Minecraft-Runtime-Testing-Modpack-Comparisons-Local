@@ -29,6 +29,8 @@ public sealed class ExperimentBundleTests
                 stream.Write(Encoding.UTF8.GetBytes("test-world-fixture"));
             }
             var fixtureHash = HashFile(fixturePath);
+            var adapterArtifactBytes = Encoding.UTF8.GetBytes("fake companion JAR used only by the importer test");
+            var adapterArtifactHash = Convert.ToHexString(SHA256.HashData(adapterArtifactBytes)).ToLowerInvariant();
 
             const string bundleId = "bundle-test";
             const string version = "0.1.0";
@@ -47,7 +49,12 @@ public sealed class ExperimentBundleTests
                 hostIntegrationId = "mcbench.test-runtime-adapter",
                 runtimeTargets = new[] { "prism-fabric-client" },
                 capabilities = new[] { "runtime.prism-fabric-client", "minecraft.client.lifecycle" },
-                artifact = (object?)null
+                artifact = new
+                {
+                    file = $"artifacts/{adapterId}.jar",
+                    sha256 = adapterArtifactHash,
+                    kind = "fabric-mod"
+                }
             };
             var procedure = new
             {
@@ -200,6 +207,7 @@ public sealed class ExperimentBundleTests
             {
                 AddText(zip, "bundle.json", JsonSerializer.Serialize(bundle));
                 AddText(zip, "adapter/adapter.json", JsonSerializer.Serialize(adapter));
+                AddBytes(zip, $"adapter/artifacts/{adapterId}.jar", adapterArtifactBytes);
                 AddText(zip, "procedure/procedure.json", JsonSerializer.Serialize(procedure));
                 AddText(zip, "plan/import-plan.yaml", plan);
                 AddFile(zip, fixturePath, "fixtures/test-world.zip");
@@ -218,6 +226,11 @@ public sealed class ExperimentBundleTests
             Assert.True(File.Exists(imported.ImportPlanPath));
             Assert.Equal(1, imported.ScheduledExecutions);
             Assert.Empty(imported.MissingCapabilities);
+            Assert.True(imported.Adapter.ArtifactVerified);
+            var installedAdapterArtifact = Path.Combine(
+                imported.Adapter.InstallDirectory, "artifacts", $"{adapterId}.jar");
+            Assert.True(File.Exists(installedAdapterArtifact));
+            Assert.Equal(adapterArtifactHash, HashFile(installedAdapterArtifact));
             Assert.Single(adapterRegistry.GetInstalledPackages());
             Assert.Single(procedureRegistry.GetInstalledProcedures());
             var installedBundle = Assert.Single(bundleService.GetInstalledBundles());
@@ -244,6 +257,13 @@ public sealed class ExperimentBundleTests
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, new UTF8Encoding(false));
         writer.Write(text);
+    }
+
+    private static void AddBytes(ZipArchive archive, string name, byte[] bytes)
+    {
+        var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+        using var stream = entry.Open();
+        stream.Write(bytes);
     }
 
     private static void AddFile(ZipArchive archive, string path, string name)
