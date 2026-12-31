@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HeyBroy0/Minecraft-Runtime-Testing-Modpack-Comparisons-Local/blob/main/schemas/procedure.schema.json",
+  "title": "MCBench declarative Procedure package manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "name", "publisher", "description", "minecraftVersions", "fixtures", "workloads"],
+  "properties": {
+    "schema": { "const": "mcbench-procedure/v1" },
+    "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$" },
+    "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "publisher": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "minecraftVersions": { "type": "array", "minItems": 1, "items": { "const": "26.3" } },
+    "fixtures": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "file", "sha256", "minecraftVersion"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$" },
+          "file": { "type": "string", "pattern": "^fixtures/[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}\\.(zip|mcworld)$" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "minecraftVersion": { "const": "26.3" },
+          "dataVersion": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      }
+    },
+    "workloads": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "domain", "description", "runtimeTargets", "requiredCapabilities", "actions"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "domain": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "description": { "type": "string", "maxLength": 2000 },
+          "runtimeTargets": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "enum": ["prism-fabric-client", "prism-fabric-server", "horizon-client", "horizon-server", "calcite-server"] }
+          },
+          "fixtureId": { "type": ["string", "null"] },
+          "requiredCapabilities": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "action"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$" },
+                "action": {
+                  "enum": ["wait-client-ready", "clone-world-fixture", "verify-world-fixture", "restore-world-fixture", "assert-block", "interact-block", "assert-entity-count", "wait-game-ticks", "set-camera-preset", "run-minebench-suite", "run-minebench-custom-suite", "capture-presentmon", "capture-jfr", "collect-spark", "run-fabric-server-workload", "run-horizon-client-benchmark", "run-horizon-server-benchmark", "run-calcite-server-benchmark", "measure-network-traffic", "orchestrate-network-clients"]
+                },
+                "fixtureId": { "type": ["string", "null"] },
+                "x": { "type": ["integer", "null"] },
+                "y": { "type": ["integer", "null"] },
+                "z": { "type": ["integer", "null"] },
+                "expectedBlock": { "type": ["string", "null"] },
+                "expectedState": { "type": ["string", "null"] },
+                "resultingState": { "type": ["string", "null"] },
+                "expectedCount": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000 },
+                "entityType": { "type": ["string", "null"] },
+                "ticks": { "type": ["integer", "null"], "minimum": 1, "maximum": 72000 },
+                "durationSeconds": { "type": ["integer", "null"], "minimum": 1, "maximum": 3600 },
+                "timeoutSeconds": { "type": ["integer", "null"], "minimum": 15, "maximum": 300 },
+                "suiteId": { "type": ["string", "null"] },
+                "scenarioId": { "type": ["string", "null"] },
+                "profile": { "type": ["string", "null"] },
+                "cameraPreset": { "type": ["string", "null"] },
+                "topology": { "enum": ["loopback", "lan", null] },
+                "concurrentClients": { "type": ["integer", "null"], "minimum": 1, "maximum": 128 },
+                "payloadBytes": { "type": ["integer", "null"], "minimum": 64, "maximum": 1048576 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

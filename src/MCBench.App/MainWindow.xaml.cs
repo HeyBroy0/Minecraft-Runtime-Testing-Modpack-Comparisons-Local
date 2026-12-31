@@ -22,9 +22,14 @@ public partial class MainWindow : Window
     private readonly BenchmarkRunner _benchmarkRunner;
     private readonly GitHubPlanService _githubPlanService;
     private readonly PrismInstanceProvisioner _instanceProvisioner;
+    private readonly ProcedureRegistry _procedures;
+    private readonly ImportPlanService _importPlanService;
+    private readonly ImportPlanCompiler _importPlanCompiler;
 
     private string? _selectedPlanPath;
     private BenchmarkPlan? _selectedPlan;
+    private string? _selectedImportPlanPath;
+    private ImportPlan? _selectedImportPlan;
     private CancellationTokenSource? _runCancellation;
     private bool _closeAfterRun;
     private bool _prismProfileIsExplicit;
@@ -57,6 +62,9 @@ public partial class MainWindow : Window
         _benchmarkRunner = new BenchmarkRunner(_paths, _prismService, _resultsStore, _modules);
         _githubPlanService = new GitHubPlanService(_paths);
         _instanceProvisioner = new PrismInstanceProvisioner(_prismService, new ModrinthPackBuilder(_paths));
+        _procedures = new ProcedureRegistry(_paths);
+        _importPlanService = new ImportPlanService(_procedures);
+        _importPlanCompiler = new ImportPlanCompiler(_procedures);
         _benchmarkUiTimer.Tick += (_, _) => UpdateBenchmarkUi();
         Loaded += MainWindow_Loaded;
     }
@@ -72,6 +80,7 @@ public partial class MainWindow : Window
             RefreshMachineStatus();
             RefreshPrismStatus();
             RefreshModuleStatus();
+            RefreshProcedureStatus();
             AddActivity("Portable workspace initialised.");
             AddActivity("Local SQLite database ready.");
 
@@ -86,7 +95,9 @@ public partial class MainWindow : Window
                     $"Found the earlier MCBench Prism profile at '{legacyPrismProfile}'. " +
                     "It was not selected automatically. Use Choose data folder if you need its instances; no files were moved or deleted.");
             }
-            AddActivity("Safe Minecraft process observation is available; FPS and server workloads are not yet implemented.");
+            AddActivity("Import Plans and declarative Procedure packages are available for validation and schedule compilation.");
+            AddActivity("In-game rendering, server, fixture-control, and network adapters remain separate implementation work; imported definitions do not execute by themselves.");
+            AddActivity("The legacy process observer remains available for startup/CPU/memory observations only.");
         }
         catch (Exception ex)
         {
@@ -121,6 +132,205 @@ public partial class MainWindow : Window
     {
         var modules = _modules.GetAvailableModules();
         ModuleStatusText.Text = $"Available data-only modules: {modules.Count} ({string.Join(", ", modules.Select(m => m.Id))})";
+    }
+
+    private void RefreshProcedureStatus()
+    {
+        var procedures = _procedures.GetInstalledProcedures();
+        var runnable = procedures.Count(p => p.IsRunnable);
+        ProcedureStatusText.Text = procedures.Count == 0
+            ? "No Procedure packages installed. Import an AI-created Procedure ZIP to add workload definitions and fixture data."
+            : $"Installed Procedure packages: {procedures.Count}; currently runnable: {runnable}. Missing host adapters are shown during Import Plan validation.";
+    }
+
+    private void SetSelectedImportPlan(string path, ImportPlanValidationResult result)
+    {
+        if (!result.IsValid || result.Plan is null)
+        {
+            _selectedImportPlanPath = null;
+            _selectedImportPlan = null;
+            ImportPlanSelectionText.Text = "No valid Import Plan selected.";
+            PreviewImportPlanButton.IsEnabled = false;
+            return;
+        }
+
+        _selectedImportPlanPath = path;
+        _selectedImportPlan = result.Plan;
+        PreviewImportPlanButton.IsEnabled = true;
+        ImportPlanSelectionText.Text = result.IsRunnable
+            ? $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; required capabilities are available."
+            : $"Selected: {Path.GetFileName(path)} — valid; {result.ScheduledExecutions:N0} scheduled executions; {result.MissingCapabilities.Count} required capabilities are not implemented.";
+    }
+
+    private void ValidateImportPlan_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select an MCBench Import Plan",
+            InitialDirectory = _paths.PlansDirectory,
+            Filter = "Import Plans (*.yaml;*.yml)|*.yaml;*.yml|All files (*.*)|*.*",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var result = _importPlanService.LoadAndValidate(dialog.FileName);
+        SetSelectedImportPlan(dialog.FileName, result);
+        AddActivity(result.IsValid
+            ? $"Import Plan validated: {Path.GetFileName(dialog.FileName)} ({result.ScheduledExecutions:N0} scheduled executions)."
+            : $"Import Plan rejected: {Path.GetFileName(dialog.FileName)}");
+
+        var lines = new List<string>
+        {
+            result.IsValid ? "Import Plan structure validated." : "Import Plan validation failed."
+        };
+        if (result.Plan is not null)
+        {
+            lines.Add($"Plan: {result.Plan.Plan.Name}");
+            lines.Add($"Candidates: {result.Plan.Candidates.Count}");
+            lines.Add($"Procedure steps: {result.Plan.Steps.Count}");
+            lines.Add($"Scheduled executions including warm-ups: {result.ScheduledExecutions:N0}");
+            lines.Add(result.IsRunnable
+                ? "All required capabilities are currently available."
+                : "This plan is not executable in this app build. Importing a procedure does not install its required execution adapters.");
+        }
+        lines.AddRange(result.Errors.Select(error => $"ERROR: {error}"));
+        lines.AddRange(result.Warnings.Select(warning => $"NOTE: {warning}"));
+        MessageBox.Show(this, string.Join(Environment.NewLine, lines),
+            "Import Plan validation", MessageBoxButton.OK,
+            result.IsRunnable ? MessageBoxImage.Information :
+            result.IsValid ? MessageBoxImage.Warning : MessageBoxImage.Error);
+    }
+
+    private void ImportProcedure_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import a declarative MCBench Procedure package",
+            InitialDirectory = _paths.ProceduresDirectory,
+            Filter = "MCBench Procedure packages (*.zip)|*.zip",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var imported = _procedures.ImportPackage(dialog.FileName);
+            RefreshProcedureStatus();
+            AddActivity($"Imported Procedure '{imported.Manifest.Id}' v{imported.Manifest.Version}; SHA-256 {imported.PackageSha256}.");
+
+            var message = $"Imported {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version}).\n" +
+                          $"Workloads: {string.Join(", ", imported.Manifest.Workloads.Select(w => w.Id))}\n" +
+                          $"Package SHA-256: {imported.PackageSha256}\n\n" +
+                          "The package added declarative actions and verified fixture files only. It did not install executable adapters, Minecraft mods, external tools, or arbitrary commands.";
+            if (_selectedImportPlanPath is not null)
+            {
+                var validation = _importPlanService.LoadAndValidate(_selectedImportPlanPath);
+                SetSelectedImportPlan(_selectedImportPlanPath, validation);
+            }
+            MessageBox.Show(this, message, "Procedure imported",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Procedure package rejected: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Procedure package rejected",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void LoadImportPlanFromGitHub_Click(object sender, RoutedEventArgs e)
+    {
+        if (_runCancellation is not null)
+            return;
+
+        var rawUrl = PromptForText(
+            "Load Import Plan from GitHub",
+            "Paste a raw.githubusercontent.com URL to an Import Plan pinned to a full 40-character commit SHA. Branch names and tags are not accepted.");
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            return;
+
+        _runCancellation = new CancellationTokenSource();
+        CancelBenchmarkButton.IsEnabled = true;
+        PreviewImportPlanButton.IsEnabled = false;
+        try
+        {
+            AddActivity("Fetching commit-pinned Import Plan.");
+            var fetched = await _githubPlanService.FetchPinnedPlanAsync(rawUrl, _runCancellation.Token);
+            var validation = _importPlanService.LoadAndValidate(fetched.LocalPath);
+            SetSelectedImportPlan(fetched.LocalPath, validation);
+            AddActivity($"Import Plan fetched from commit {fetched.CommitSha}; SHA-256 {fetched.Sha256}.");
+
+            var message = validation.IsValid
+                ? $"Loaded Import Plan from commit {fetched.CommitSha}.\nScheduled executions: {validation.ScheduledExecutions:N0}.\nLocal copy: {fetched.LocalPath}"
+                : "The fetched file is not a valid Import Plan.\n" + string.Join("\n", validation.Errors);
+            if (validation.Warnings.Count > 0)
+                message += "\n\nNotes:\n" + string.Join("\n", validation.Warnings);
+            MessageBox.Show(this, message, "Import Plan from GitHub",
+                MessageBoxButton.OK, validation.IsValid ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (OperationCanceledException)
+        {
+            AddActivity("Import Plan fetch cancelled.");
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Import Plan fetch failed: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Could not load Import Plan",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _runCancellation.Dispose();
+            _runCancellation = null;
+            CancelBenchmarkButton.IsEnabled = false;
+            PreviewImportPlanButton.IsEnabled = _selectedImportPlan is not null;
+        }
+    }
+
+    private void PreviewImportPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedImportPlanPath is null)
+            return;
+
+        var validation = _importPlanService.LoadAndValidate(_selectedImportPlanPath);
+        SetSelectedImportPlan(_selectedImportPlanPath, validation);
+        if (!validation.IsValid || validation.Plan is null)
+        {
+            MessageBox.Show(this, string.Join(Environment.NewLine, validation.Errors),
+                "Import Plan is invalid", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            var compiled = _importPlanCompiler.Compile(validation.Plan);
+            var warmups = compiled.Executions.Count(item => item.IsWarmup);
+            var measured = compiled.Executions.Count - warmups;
+            var summary = compiled.Executions
+                .GroupBy(item => $"{item.ProcedureId} / {item.WorkloadId}")
+                .Select(group => $"{group.Key}: {group.Count()} executions")
+                .ToList();
+            var sample = compiled.Executions.Take(24).Select(item =>
+                $"#{item.Ordinal} {(item.IsWarmup ? "WARM-UP" : "MEASURE")} | {item.StepId} | {item.CandidateId} | repetition {item.Repetition}");
+            var message = $"Compiled schedule: {compiled.Executions.Count:N0} total executions\n" +
+                          $"Warm-ups: {warmups:N0}; measured: {measured:N0}\n" +
+                          $"Order: {validation.Plan.Execution.Order}; seed: {validation.Plan.Execution.RandomSeed}\n\n" +
+                          string.Join(Environment.NewLine, summary) +
+                          "\n\nFirst scheduled executions:\n" + string.Join(Environment.NewLine, sample);
+            if (!validation.IsRunnable)
+                message += "\n\nNOT RUNNABLE: required adapters are not implemented. This is a schedule preview, not a benchmark run.";
+            MessageBox.Show(this, message, "Import Plan schedule preview",
+                MessageBoxButton.OK, validation.IsRunnable ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            AddActivity($"Compiled Import Plan schedule preview: {compiled.Executions.Count:N0} executions; no Minecraft process was started.");
+        }
+        catch (Exception ex)
+        {
+            AddActivity($"Import Plan compilation failed: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Could not compile Import Plan",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void UpdateRunAvailability()

@@ -4,18 +4,18 @@ A portable, local-first Minecraft benchmarking workbench. Initial target: Window
 
 ## Current status
 
-**Safe process-observation runner and repository-driven Prism provisioning implemented; in-game benchmark engines remain in progress.**
+**Repository-driven Prism provisioning, the legacy process-observation runner, and the first Import Plan / Procedure framework are implemented. In-game benchmark execution remains in progress.**
 
 MCBench can fetch a YAML benchmark plan from a public GitHub repository at a full commit SHA, resolve exact Modrinth versions and required pinned dependencies, generate a Modrinth modpack archive, and ask Prism Launcher to install Minecraft, Fabric, and the selected mods into isolated instances. MCBench then verifies Minecraft/Fabric component versions and every installed mod JAR's SHA-512 before saving the local runnable plan.
 
-The current benchmark adapter measures Prism-launch-to-Minecraft-Java-process detection, process CPU time, and working-set memory during an early-start window. It does **not** measure FPS, frame time, 1% lows, GPU use, tick rate, server throughput, network performance, or steady-state gameplay. MineBench and PresentMon integration is still future work.
+The legacy benchmark adapter measures Prism-launch-to-Minecraft-Java-process detection, process CPU time, and working-set memory during an early-start window. It does **not** measure FPS, frame time, 1% lows, GPU use, tick rate, server throughput, network performance, or steady-state gameplay. The new Import Plan path validates installed declarative Procedure packages and compiles reproducible execution schedules; it does not yet execute those schedules.
 
 Java 25 must already be available and selected in Prism. This build does not install or select a JDK.
 
 ## Safety and execution model
 
 - One benchmark operation at a time; one Minecraft client at a time during a comparison.
-- Maximum 4 variants, 3 repetitions, 120-second sampling windows, and a 30-minute benchmark run budget.
+- The legacy process observer is limited to 4 variants, 3 repetitions, 120-second sampling windows, and a 30-minute run budget. Import Plans support up to 64 candidates and 50,000 expanded procedure executions, still run sequentially by default.
 - Provisioning is bounded to 100 resolved Modrinth files, 256 MiB per file, 2 GiB total mod payload, dependency depth 8, 200 version nodes, and 30 minutes total.
 - Require at least 2 GiB physical memory available before launch; request a graceful game close and stop the run if available memory falls below 1 GiB.
 - Before Prism import, require the mod payload size plus a 3 GiB free-disk reserve for Minecraft and libraries.
@@ -25,10 +25,22 @@ Java 25 must already be available and selected in Prism. This build does not ins
 - A zero-mod variant is valid and can be used as a clean Fabric baseline.
 - Prism installs Minecraft, Fabric, and mod files. Java runtime provisioning is not implemented.
 - MCBench never forcibly kills Prism or Minecraft, and never overwrites or deletes existing instances. Partial success is checkpointed for retry.
-- The legacy module ZIP importer stores metadata-only profiles. It cannot install tools, add adapters, or execute code; arbitrary DLLs, JARs, scripts, executables, native libraries, nested paths, and symlinks are rejected.
+- The legacy module ZIP importer stores metadata-only profiles. The new Procedure importer accepts only its strict declarative format and verified fixture assets; it cannot install tools or executable adapters. Arbitrary DLLs, JARs, scripts, executables, native libraries, symlinks, and unsupported paths are rejected.
 - Results remain local; uploads are not implemented.
 
 These guardrails reduce MCBench-induced resource contention but cannot guarantee that Minecraft, a third-party mod, a graphics driver, Java, or Windows cannot crash. Back up important worlds and use disposable test instances.
+
+## Import Plans and Procedures
+
+The new experiment model separates orchestration from workload behavior:
+
+- **Import Plans** (`mcbench/import-plan/v1`) select candidate runtimes and their pinned mod lists, then chain selected Procedure workloads with candidate subsets, warm-ups, measured repetitions, deterministic ordering, and result formats.
+- **Procedures** (`mcbench-procedure/v1`) are versioned packages containing typed workload actions and optional hashed world fixtures. They can be imported without reinstalling MCBench.
+- **Benchmark Runtime** will execute compiled schedules through reviewed host adapters. Importing a Procedure adds definitions and data; it does not add arbitrary executable code or make a missing adapter appear.
+
+The current UI can validate an Import Plan, import a Procedure ZIP, report missing capabilities, and compile a schedule preview. A valid plan may still be non-runnable. The new path does not yet provision all runtime types, execute MineBench/server/network actions, or collect results.
+
+Start with [Import Plan authoring](docs/IMPORT_PLANS.md), [Procedure package authoring](docs/PROCEDURES.md), and the [requested workload matrix](docs/WORKLOAD_MATRIX.md). The example [Import Plan](plans/import-plan-rendering-example.yaml) requires its referenced Procedure package to be installed before it validates.
 
 ## Repository-driven workflow
 
@@ -56,9 +68,9 @@ Fixture manifests and runbooks currently document workload procedures; they are 
 
 ## Integrations, workloads, and tools
 
-The current **Import module ZIP** feature is a metadata-profile importer only. It accepts `module.json`, optional README and license text, and can select only a built-in adapter (currently the process observer). It cannot import or install a benchmark engine, harness, measurement provider, command, Minecraft mod JAR, or executable.
+The legacy **Import metadata profile** feature is a metadata-profile importer only. It accepts `module.json`, optional README and license text, and can select only a built-in adapter (currently the process observer). It cannot import or install a benchmark engine, harness, measurement provider, command, Minecraft mod JAR, or executable.
 
-The design now separates world fixtures, declarative workload definitions, measurement providers, execution adapters/harnesses, and campaign plans. See [the integration model](docs/INTEGRATION_MODEL.md) for exact responsibilities, trust boundaries, and how the dedicated-server harness repository should connect to the local desktop app.
+The current design separates Import Plans, Procedure definitions, world fixtures, measurement providers, execution adapters/harnesses, and campaign execution. The new importer and schedule compiler are data-only. See [Import Plans](docs/IMPORT_PLANS.md), [Procedures](docs/PROCEDURES.md), and [the workload matrix](docs/WORKLOAD_MATRIX.md). See [the integration model](docs/INTEGRATION_MODEL.md) for exact responsibilities, trust boundaries, and how the dedicated-server harness repository should connect to the local desktop app.
 
 The old metadata importer may be deprecated once the plan schema selects built-in adapters directly. Do not treat a module ZIP as a way to add executable capabilities. Minecraft mod JARs are separate pinned game dependencies installed by Prism; external tools require explicit version/hash-pinned integrations and a reviewed adapter.
 
@@ -74,13 +86,14 @@ The publish script creates a self-contained Windows x64 build in artifacts/porta
 
 ## Remaining milestones
 
-1. Java runtime provisioning and automatic verification that the selected runtime matches the plan.
-2. MineBench client workload coordination and structured in-game result import.
-3. PresentMon capture/parsing, frame-time distributions, FPS/1% lows, GPU and focus/visibility telemetry.
-4. Warm-up/interleaved repetitions, measurement quality checks, statistics, comparison dashboard, and report export.
-5. CurseForge support with a separate trusted resolver and exact file pins.
-6. Server health/throughput and network workload modules.
-7. Automated tests for plan resolution, pack writing, Prism import, cancellation, and recovery.
+1. Execute compiled Import Plan schedules through a bounded runtime coordinator with cancellation, timeouts, recovery, and result persistence.
+2. Provision candidate instances from Import Plan candidate definitions, including repeatable server-world snapshots.
+3. Implement MineBench lifecycle/result import and PresentMon parsing for static, terrain, and custom entity-rendering suites.
+4. Implement first-party Fabric server workloads with direct work counters for chunk generation, entity AI, block entities, and redstone.
+5. Implement Horizon and Calcite runtime adapters and controlled multiplayer/chunk-delivery clients.
+6. Implement network packet/byte/latency measurement and PulseNet candidate comparisons.
+7. Add validation tests, cross-run statistics, result comparison UI, and report export.
+8. Add pinned Java/runtime provisioning and broader mod-source support.
 
 ## Licensing
 

@@ -1,0 +1,56 @@
+{
+  "schema": "mcbench-procedure-catalog/v1",
+  "minecraftTarget": "26.3",
+  "entries": [
+    {
+      "id": "mcbench.minebench-rendering",
+      "version": "0.1.0",
+      "status": "definition-and-adapter-pending",
+      "runtimeTargets": ["prism-fabric-client"],
+      "workloads": ["static-rendering", "terrain-rendering", "entity-rendering"],
+      "integrations": ["minebench", "presentmon"],
+      "capabilities": ["minebench.suite", "presentmon.capture"],
+      "notes": "MineBench supplies repeatable sky/static-terrain/flight cases and an API for custom suites. Entity rendering needs a reviewed custom suite that controls entity population and records scene correctness; it is not equivalent to entity AI."
+    },
+    {
+      "id": "mcbench.fabric-server-workloads",
+      "version": "0.1.0",
+      "status": "definition-and-adapter-pending",
+      "runtimeTargets": ["prism-fabric-server"],
+      "workloads": ["chunk-generation", "entity-ai", "block-entities", "redstone"],
+      "integrations": ["first-party-fabric-server-harness", "spark", "jfr"],
+      "capabilities": ["fabric.server.harness", "spark.collect", "jfr.capture"],
+      "notes": "Smooth Server is an optimization candidate/modpack, not the workload engine. The harness must directly acknowledge completed chunks, AI work, hopper/block-entity operations, and redstone events rather than relying only on proxies."
+    },
+    {
+      "id": "mcbench.horizon-client-server",
+      "version": "0.1.0",
+      "status": "adapter-research",
+      "runtimeTargets": ["horizon-client", "horizon-server"],
+      "workloads": ["multiplayer-simulation", "chunk-delivery"],
+      "integrations": ["horizon-benchmark-driver"],
+      "capabilities": ["horizon.client.benchmark", "horizon.server.benchmark", "network.client.orchestration"],
+      "notes": "Horizon is a separate runtime. Its client/server lifecycle and official benchmark driver require a dedicated adapter; do not route it through Prism or treat it as a Fabric mod."
+    },
+    {
+      "id": "mcbench.calcite-server",
+      "version": "0.1.0",
+      "status": "adapter-research",
+      "runtimeTargets": ["calcite-server"],
+      "workloads": ["chunk-generation", "chunk-delivery", "tick-impact"],
+      "integrations": ["calcite-server-driver"],
+      "capabilities": ["calcite.server.benchmark"],
+      "notes": "Calcite is a separate server implementation. Compare it with the same world seed, work definition, client request profile, and measurement windows."
+    },
+    {
+      "id": "mcbench.packet-bandwidth",
+      "version": "0.1.0",
+      "status": "definition-and-adapter-pending",
+      "runtimeTargets": ["prism-fabric-server", "horizon-server", "calcite-server"],
+      "workloads": ["packet-bandwidth", "chunk-network-traffic"],
+      "integrations": ["network-packet-metrics", "controlled-client-driver"],
+      "capabilities": ["network.packet.metrics", "network.client.orchestration"],
+      "notes": "Measure bytes and packets by direction, rates, message-size distribution, RTT percentiles, and connection count. PulseNet is an optimization candidate under test, not the measurement tool."
+    }
+  ]
+}

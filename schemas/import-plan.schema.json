@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HeyBroy0/Minecraft-Runtime-Testing-Modpack-Comparisons-Local/blob/main/schemas/import-plan.schema.json",
+  "title": "MCBench Import Plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "plan", "target", "candidates", "steps", "execution", "results"],
+  "properties": {
+    "schema": { "const": "mcbench/import-plan/v1" },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": ["string", "null"], "maxLength": 2000 }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minecraftVersion", "javaMajor"],
+      "properties": {
+        "minecraftVersion": { "const": "26.3" },
+        "javaMajor": { "const": 25 },
+        "fabricLoaderVersion": { "type": ["string", "null"], "maxLength": 64, "pattern": "^[0-9A-Za-z.+_-]{1,64}$" }
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "runtime", "mods"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "runtime": { "enum": ["prism-fabric-client", "prism-fabric-server", "horizon-client", "horizon-server", "calcite-server"] },
+          "prismInstanceId": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,100}$" },
+          "mods": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["source", "project", "version"],
+              "properties": {
+                "source": { "const": "modrinth" },
+                "project": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "version": { "type": "string", "minLength": 1, "maxLength": 100 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "procedureId", "procedureVersion", "workloadId", "candidateIds", "repetitions", "warmupRepetitions", "resetBeforeEachRepetition"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
+          "procedureId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
+          "procedureVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "workloadId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
+          "candidateIds": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+          "repetitions": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "warmupRepetitions": { "type": "integer", "minimum": 0, "maximum": 20 },
+          "resetBeforeEachRepetition": { "type": "boolean" }
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "order", "randomSeed", "maximumDurationMinutes", "stopOnInvalidObservation"],
+      "properties": {
+        "mode": { "const": "sequential" },
+        "order": { "enum": ["paired-randomized", "candidate-major"] },
+        "randomSeed": { "type": "integer" },
+        "maximumDurationMinutes": { "type": "integer", "minimum": 1, "maximum": 360 },
+        "stopOnInvalidObservation": { "type": "boolean" }
+      }
+    },
+    "results": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["formats", "upload"],
+      "properties": {
+        "formats": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["json", "csv"] } },
+        "upload": { "type": "boolean" }
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 ## Why the current "module" importer is confusing
 
-The current **Import module ZIP** feature does not import tools, benchmark engines, measurement collectors, commands, JARs, DLLs, scripts, or executable harnesses.
+The legacy **Import metadata profile** feature does not import tools, benchmark engines, measurement collectors, commands, JARs, DLLs, scripts, or executable harnesses. The new Procedure package importer is also data-only, but it accepts typed workload definitions and hashed world fixtures.
 
 Its exact behavior is deliberately narrow:
 
@@ -81,7 +81,7 @@ Do not execute code from an imported ZIP merely because its manifest claims a ca
 
 ### 5. Campaign plans
 
-A campaign composes validated objects, rather than embedding implementations:
+An Import Plan composes validated objects, rather than embedding implementations:
 
 ```yaml
 campaign:
@@ -142,3 +142,5 @@ As of this checkpoint:
 - Workload fixture runbooks and descriptive manifests: documented; not yet executed by the desktop app.
 - Dedicated-server workloads and paired analysis: implemented in the separate repository, with the stated counter/measurement caveats.
 - MineBench / PresentMon client lifecycle, fixture input/camera automation, and real Minecraft network client driver: not implemented in the local app.
+
+\n## Current Import Plan / Procedure implementation slice\n\nThe local desktop feature branch adds the `mcbench/import-plan/v1` and `mcbench-procedure/v1` models, JSON schemas, a strict Procedure ZIP importer, capability inventory, Import Plan validator, deterministic schedule compiler, and UI for package import / plan validation / schedule preview. The package importer only installs data and fixture archives. The schedule compiler does not launch Minecraft.\n\nThe requested integration roadmap is tracked in [WORKLOAD_MATRIX.md](WORKLOAD_MATRIX.md). Client rendering, the first-party Fabric server harness, Horizon/Calcite runtime adapters, fixture interactions, PresentMon, Spark/JFR collection, and real network traffic tests remain adapter work. An Import Plan that references those planned capabilities is validatable but must not be presented as runnable.\n

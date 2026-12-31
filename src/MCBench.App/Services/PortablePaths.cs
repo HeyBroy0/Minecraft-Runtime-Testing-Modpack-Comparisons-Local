@@ -9,6 +9,7 @@ public sealed class PortablePaths
     public string JavaDirectory => Path.Combine(PrismDataDirectory, "java");
     public string PlansDirectory { get; }
     public string ModulesDirectory { get; }
+    public string ProceduresDirectory { get; }
     public string ResultsDirectory { get; }
     public string CacheDirectory { get; }
     public string LogsDirectory { get; }
@@ -21,7 +22,8 @@ public sealed class PortablePaths
         DataDirectory = Path.Combine(ApplicationDirectory, "Data");
         PrismToolsDirectory = Path.Combine(DataDirectory, "Tools", "Prism");
         PlansDirectory = Path.Combine(DataDirectory, "Plans");
-        ModulesDirectory = Path.Combine(DataDirectory, "Modules");
+        ModulesDirectory = Path.Combine(DataDirectory, "Modules"); // Legacy metadata-only profiles.
+        ProceduresDirectory = Path.Combine(DataDirectory, "Procedures");
         ResultsDirectory = Path.Combine(DataDirectory, "Results");
         CacheDirectory = Path.Combine(DataDirectory, "Cache");
         LogsDirectory = Path.Combine(DataDirectory, "Logs");
@@ -73,7 +75,7 @@ public sealed class PortablePaths
         foreach (var directory in new[]
         {
             DataDirectory, PrismToolsDirectory, PrismDataDirectory, JavaDirectory,
-            PlansDirectory, ModulesDirectory, ResultsDirectory, CacheDirectory,
+            PlansDirectory, ModulesDirectory, ProceduresDirectory, ResultsDirectory, CacheDirectory,
             LogsDirectory, DatabaseDirectory
         })
         {
