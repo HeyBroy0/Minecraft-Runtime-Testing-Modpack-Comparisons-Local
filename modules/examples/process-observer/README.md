@@ -1,16 +1,16 @@
-# Example data-only module package
+# Legacy metadata-profile example
 
-This folder demonstrates the manifest shape accepted by MCBench's module importer.
+This folder demonstrates the **metadata-only profile** ZIP accepted by the current MCBench importer. It is not an executable module or a tool/harness installer.
 
-To import it, create a ZIP containing only these root-level text files:
+A ZIP may contain only these root-level text files:
 
 - `module.json`
 - `README.md` (optional)
 - `LICENSE` (optional)
 
-The package is metadata, not executable code. MCBench does not load DLLs, JARs, scripts, native libraries, or arbitrary adapter implementations from module archives. Its `adapter` must name an adapter built into the desktop application.
+The manifest can select only an adapter already compiled into MCBench. At this checkpoint, the only supported adapter is `minecraft-process-observer`. Importing this package does not add a new measurement, harness, command, Minecraft mod, or executable. MCBench does not load DLLs, JARs, scripts, native libraries, or arbitrary adapter implementations from module archives.
 
-To use this example in a plan, set:
+The optional profile ID can be referenced by the current legacy process-observation plan field:
 
 ```yaml
 processObservation:
@@ -20,4 +20,6 @@ processObservation:
   sampleSeconds: 30
 ```
 
-This profile uses the same built-in process observer and does not add an in-game FPS or server benchmark workload.
+This selects the same built-in process observer. It does not add FPS, frame-time, server-tick, throughput, network, camera, or in-game workload capability.
+
+The intended future architecture separates world fixtures, workload definitions, measurement providers, and execution adapters/harnesses. See [INTEGRATION_MODEL.md](../../docs/INTEGRATION_MODEL.md) before creating new integration packages.
