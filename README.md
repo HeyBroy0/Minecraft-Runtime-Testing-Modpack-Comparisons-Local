@@ -25,7 +25,7 @@ Java 25 must already be available and selected in Prism. This build does not ins
 - A zero-mod variant is valid and can be used as a clean Fabric baseline.
 - Prism installs Minecraft, Fabric, and mod files. Java runtime provisioning is not implemented.
 - MCBench never forcibly kills Prism or Minecraft, and never overwrites or deletes existing instances. Partial success is checkpointed for retry.
-- Module ZIPs are data-only metadata. DLLs, JARs, scripts, executables, native libraries, nested paths, and symlinks are rejected.
+- The legacy module ZIP importer stores metadata-only profiles. It cannot install tools, add adapters, or execute code; arbitrary DLLs, JARs, scripts, executables, native libraries, nested paths, and symlinks are rejected.
 - Results remain local; uploads are not implemented.
 
 These guardrails reduce MCBench-induced resource contention but cannot guarantee that Minecraft, a third-party mod, a graphics driver, Java, or Windows cannot crash. Back up important worlds and use disposable test instances.
@@ -50,15 +50,17 @@ Prism imports and launches use the selected data root shown in the Prism Launche
 
 Worlds that require operator inputs, machine activation, reset steps, or camera setup must have a dedicated runbook and descriptive YAML manifest under [workloads/](workloads/README.md). The documentation standard requires exact controls/coordinates, preconditions, expected transitions, tick timing, reset validation, camera pose/path, and the measurement domains that the fixture is intended to exercise.
 
-The [Fastest piston extender fixture](workloads/redstone/fastest-piston-extender.md) records the supplied lever at (24, -32, 118), the diamond block travel from (24, -30, 16) to (24, -30, 116), one-tick extension, 6–8 tick hold, and 300-tick retraction. It also records the source archive hash and the old save metadata. The source archive has **not** been rewritten or falsely relabeled; a real 26.3 save migration and a separate upgraded-world hash are still required.
+The [Fastest piston extender fixture](workloads/redstone/fastest-piston-extender.md) records the supplied lever at (24, -32, 118), the diamond block travel from (24, -30, 16) to (24, -30, 116), one-tick extension, 6–8 tick hold, and 300-tick retraction. Its active archive is confirmed by `level.dat` as Minecraft 26.3 / data version 5023, SHA-256 `7b5a55339aa69f4a3c1d4bb69ab1d79c80447de87589515db117d76fcbe77c4a`. The original 1.19.4 archive is retained separately as provenance. You confirmed the same block positions and timings in 26.3; the exact camera pose and a formal repeatable reset check remain outstanding.
 
-These fixture files are specifications only. The current MCBench runner does not yet automate lever interactions, camera motion, MineBench workload lifecycle, or structured in-game result import. See the fixture runbook for the required validation and the distinction between specified behavior and implemented automation.
+Fixture manifests and runbooks currently document workload procedures; they are not yet executed by the MCBench app. The desktop runner does not yet automate lever interaction, camera motion, MineBench lifecycle, or structured in-game result import.
 
-## Add data-only modules
+## Integrations, workloads, and tools
 
-The importer accepts ZIP files containing only root-level module.json, optional README.md, and optional LICENSE text files. An example manifest is at modules/examples/process-observer/module.json. A module can select only an adapter already built into MCBench; importing metadata cannot add executable code.
+The current **Import module ZIP** feature is a metadata-profile importer only. It accepts `module.json`, optional README and license text, and can select only a built-in adapter (currently the process observer). It cannot import or install a benchmark engine, harness, measurement provider, command, Minecraft mod JAR, or executable.
 
-Minecraft mod JARs are separate third-party software and are installed by Prism from pinned Modrinth metadata, not from module ZIPs.
+The design now separates world fixtures, declarative workload definitions, measurement providers, execution adapters/harnesses, and campaign plans. See [the integration model](docs/INTEGRATION_MODEL.md) for exact responsibilities, trust boundaries, and how the dedicated-server harness repository should connect to the local desktop app.
+
+The old metadata importer may be deprecated once the plan schema selects built-in adapters directly. Do not treat a module ZIP as a way to add executable capabilities. Minecraft mod JARs are separate pinned game dependencies installed by Prism; external tools require explicit version/hash-pinned integrations and a reviewed adapter.
 
 ## Build
 
