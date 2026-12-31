@@ -324,12 +324,12 @@ public partial class MainWindow : Window
 
         try
         {
+            var allCandidatesWereAlreadyAssigned = plan.Candidates.All(candidate =>
+                !string.IsNullOrWhiteSpace(candidate.PrismInstanceId));
             var progress = new Progress<string>(AddActivity);
             var instances = await _instanceProvisioner.ProvisionAsync(
                 plan, PrismPathTextBox.Text.Trim(), progress, _runCancellation.Token);
 
-            var allCandidatesWereAlreadyAssigned = plan.Candidates.All(candidate =>
-                !string.IsNullOrWhiteSpace(candidate.PrismInstanceId));
             var selectedPlanPath = sourcePath;
             if (!allCandidatesWereAlreadyAssigned)
             {
