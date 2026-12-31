@@ -80,11 +80,60 @@ public sealed class ExperimentBundleTests
                         description = "Minimal validation workload.",
                         runtimeTargets = new[] { "prism-fabric-client" },
                         fixtureId = "test-world",
-                        requiredCapabilities = new[] { "runtime.prism-fabric-client", "minecraft.client.lifecycle" },
-                        measurements = Array.Empty<object>(),
-                        actions = new[]
+                        requiredCapabilities = new[]
                         {
-                            new { id = "ready", action = "wait-client-ready", timeoutSeconds = 60 }
+                            "runtime.prism-fabric-client",
+                            "minecraft.client.lifecycle",
+                            "minecraft.fixture.clone",
+                            "minecraft.fixture.verify",
+                            "minecraft.world.open",
+                            "minecraft.time.wait",
+                            "minecraft.block.assert",
+                            "minecraft.block.interaction"
+                        },
+                        measurements = Array.Empty<object>(),
+                        actions = new object[]
+                        {
+                            new { id = "ready", action = "wait-client-ready", timeoutSeconds = 60 },
+                            new { id = "copy-fixture", action = "clone-world-fixture", fixtureId = "test-world" },
+                            new { id = "open-world", action = "open-singleplayer-world", worldName = "Test world" },
+                            new { id = "verify-fixture", action = "verify-world-fixture", fixtureId = "test-world" },
+                            new
+                            {
+                                id = "assert-off",
+                                action = "assert-block",
+                                fixtureId = "test-world",
+                                x = 24,
+                                y = -32,
+                                z = 118,
+                                expectedBlock = "minecraft:lever",
+                                expectedState = "powered=false"
+                            },
+                            new { id = "wait", action = "wait-elapsed", durationSeconds = 20 },
+                            new
+                            {
+                                id = "toggle",
+                                action = "interact-block",
+                                fixtureId = "test-world",
+                                x = 24,
+                                y = -32,
+                                z = 118,
+                                expectedBlock = "minecraft:lever",
+                                expectedState = "powered=false",
+                                resultingState = "powered=true",
+                                face = "up"
+                            },
+                            new
+                            {
+                                id = "assert-on",
+                                action = "assert-block",
+                                fixtureId = "test-world",
+                                x = 24,
+                                y = -32,
+                                z = 118,
+                                expectedBlock = "minecraft:lever",
+                                expectedState = "powered=true"
+                            }
                         }
                     }
                 }
@@ -97,7 +146,7 @@ public sealed class ExperimentBundleTests
                 target:
                   minecraftVersion: "26.3"
                   javaMajor: 25
-                  fabricLoaderVersion: "0.20.1"
+                  fabricLoaderVersion: "0.19.5"
                 candidates:
                   - id: test-client
                     name: Test client
