@@ -345,12 +345,13 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                 var measurementKeys = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var measurement in workload.Measurements)
                 {
+                    var providerName = measurement?.Provider ?? "<null>";
                     if (measurement is null ||
                         string.IsNullOrWhiteSpace(measurement.Provider) ||
                         !ProcedureCapabilityCatalog.TryGetMeasurementProviderCapability(
                             measurement.Provider, out var providerCapability))
                     {
-                        error = $"Workload '{workload.Id}' declares unknown measurement provider '{measurement.Provider}'.";
+                        error = $"Workload '{workload.Id}' declares unknown measurement provider '{providerName}'.";
                         return false;
                     }
                     if (!IsSlug(measurement.Profile))
@@ -470,11 +471,6 @@ public sealed class ProcedureRegistry(PortablePaths paths)
             case "run-minebench-custom-suite":
                 if (!IsSlug(action.SuiteId))
                     error = "suiteId must be a named MineBench suite ID.";
-                break;
-                if (!IsSlug(action.Profile))
-                    error = "profile must be a named, preconfigured collector profile.";
-                if (action.Action != "collect-spark" && !InRange(action.DurationSeconds, 1, 600))
-                    error = "durationSeconds must be between 1 and 600.";
                 break;
             case "run-fabric-server-workload":
             case "run-horizon-client-benchmark":
