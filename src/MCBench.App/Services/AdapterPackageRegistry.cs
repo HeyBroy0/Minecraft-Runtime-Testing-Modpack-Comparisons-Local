@@ -259,7 +259,9 @@ public sealed class AdapterPackageRegistry(PortablePaths paths)
         var path = Path.Combine(directory, manifest.Artifact.File.Replace('/', Path.DirectorySeparatorChar));
         if (!IsRegularFile(path))
             return false;
-        return string.Equals(HashFile(path), manifest.Artifact.Sha256, StringComparison.OrdinalIgnoreCase);
+        using var stream = File.OpenRead(path);
+        var actualSha256 = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        return string.Equals(actualSha256, manifest.Artifact.Sha256, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void ValidateEntry(ZipArchiveEntry entry)
