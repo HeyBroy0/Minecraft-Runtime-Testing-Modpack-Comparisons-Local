@@ -29,5 +29,13 @@ if ($LASTEXITCODE -ne 0) {
     }
 
 Copy-Item (Join-Path $repoRoot "README.md") (Join-Path $output "README.txt") -Force
+
+$executable = Join-Path $output "MCBench.exe"
+if (Test-Path $executable) {
+    $sha256 = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$sha256  MCBench.exe" | Set-Content -LiteralPath (Join-Path $output "SHA256SUMS.txt") -Encoding ascii
+}
+
 Write-Host "Portable app published to: $output"
+Write-Host "SHA256SUMS.txt contains the SHA-256 digest for MCBench.exe."
 Write-Host "Place the official Prism Launcher portable files in Data/Tools/Prism, then select PrismLauncher.exe in MCBench."

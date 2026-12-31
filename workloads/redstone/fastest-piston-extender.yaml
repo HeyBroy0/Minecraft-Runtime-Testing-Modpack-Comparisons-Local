@@ -1,0 +1,124 @@
+schema_version: 1
+fixture_id: redstone.fastest-piston-extender
+title: Fastest piston extender
+category: redstone
+status: needs-validation
+specification_only: true
+minecraft:
+  edition: java
+  target_version: "26.3"
+  target_data_version: 5023
+  active_fixture_saved_version: "26.3"
+  loader: fabric
+provenance:
+  original_archive:
+    archive_name: Fastest piston extender.zip
+    archive_size_bytes: 4170936
+    archive_sha256: 50f7ab904c2b6c249d2e11edd8b89f31746088c59aeed550ad69cb21958054da
+    minecraft_version: "1.19.4"
+    data_version: 3337
+    role: immutable-original
+  active_fixture_archive:
+    archive_name: Fastest piston extender(1).zip
+    archive_size_bytes: 4272951
+    archive_sha256: 7b5a55339aa69f4a3c1d4bb69ab1d79c80447de87589515db117d76fcbe77c4a
+    minecraft_version: "26.3"
+    data_version: 5023
+    role: target-version-fixture
+    migration: confirmed-by-level-dat-and-world-layout
+  behavior_validation:
+    report: user-confirmed-same-behavior-and-timings-in-26.3
+    independently_retested_by_mcbench_team: false
+    exact_control_cycle: user-reports-verified
+    camera_pose_recorded: false
+    repeatable_fresh-copy_reset: pending-documentation-and-run-verification
+control:
+  type: lever
+  position:
+    x: 24
+    y: -32
+    z: 118
+  initial_state: off
+  interaction: interact_once
+  activation:
+    state_after_interaction: on
+    expected_completion_ticks: 1
+  hold_before_deactivation:
+    minimum_ticks: 6
+    maximum_ticks: 8
+    benchmark_default_ticks: 8
+  deactivation:
+    state_after_interaction: off
+    return_duration_ticks: 300
+moving_block:
+  type: minecraft:diamond_block
+  start:
+    x: 24
+    y: -30
+    z: 16
+  destination:
+    x: 24
+    y: -30
+    z: 116
+  travel_distance_blocks: 100
+  axis: z
+timing:
+  reference_tps: 20
+  nominal_ms_per_tick: 50
+  extension_nominal_ms: 50
+  hold_nominal_ms: 400
+  retraction_nominal_ms: 15000
+  wall_time_is_authoritative: false
+  note: Tick-to-wall-time conversions are nominal only; lag changes elapsed wall time.
+procedure:
+  - verify lever off and diamond block at start
+  - interact with lever once and verify on
+  - verify diamond block at destination after one game tick
+  - wait eight game ticks
+  - interact with lever once and verify off
+  - wait 300 game ticks
+  - verify diamond block returned to start
+  - invalidate the run if any precondition or postcondition fails
+camera:
+  mode: stationary
+  pose:
+    x: null
+    y: null
+    z: null
+    yaw: null
+    pitch: null
+  pose_status: needs-operator-recording
+  frame_entire_travel_path: true
+  movement_during_measurement: false
+measurements:
+  client:
+    - frame-time-distribution
+    - presentation-gap-around-extension
+    - cpu
+    - working-set-memory
+    - gpu-telemetry-when-available
+  integrated_server:
+    - tick-duration-or-mspt
+    - trigger-and-retraction-event-timing
+  correctness:
+    - lever-state-transitions
+    - one-tick-extension-completion
+    - destination-coordinate
+    - 300-tick-retraction
+    - restored-start-coordinate
+automation:
+  status: specification-only
+  allowed_actions:
+    - verify_lever_state
+    - verify_moving_block_position
+    - interact_with_named_lever
+    - wait_game_ticks
+  arbitrary_commands_allowed: false
+  camera_automation: not_implemented
+  event_correlation: not_implemented
+notes:
+  - The original pre-26.1 archive is retained unchanged as provenance; use the active 26.3 archive for all new runs.
+  - The active archive level.dat reports Minecraft 26.3 / data version 5023, and the new world-folder layout is present.
+  - User reports that the contraption behaves identically in 26.3 with unchanged positions and timings.
+  - User reports an approximately half-second PC freeze during extension; quantify this rather than assuming it is invariant.
+  - Current MCBench runner does not yet execute this fixture.

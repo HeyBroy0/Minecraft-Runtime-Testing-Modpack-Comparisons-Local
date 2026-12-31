@@ -8,7 +8,8 @@ public sealed record MachineEnvironment(
     string OperatingSystem,
     string Processor,
     string Architecture,
-    double PhysicalMemoryGiB);
+    double PhysicalMemoryGiB,
+    double AvailableMemoryGiB);
 
 public static class EnvironmentProbe
 {
@@ -21,11 +22,20 @@ public static class EnvironmentProbe
             CultureInfo.InvariantCulture) ?? "Unknown processor";
 
         var memory = new MemoryStatusEx();
-        var memoryGiB = GlobalMemoryStatusEx(memory)
-            ? Math.Round(memory.TotalPhysical / 1024d / 1024d / 1024d, 1)
-            : 0;
+        var memoryGiB = 0d;
+        var availableMemoryGiB = 0d;
+        if (GlobalMemoryStatusEx(memory))
+        {
+            memoryGiB = Math.Round(memory.TotalPhysical / 1024d / 1024d / 1024d, 1);
+            availableMemoryGiB = Math.Round(memory.AvailablePhysical / 1024d / 1024d / 1024d, 1);
+        }
 
-        return new MachineEnvironment(os, processor.Trim(), RuntimeInformation.OSArchitecture.ToString(), memoryGiB);
+        return new MachineEnvironment(
+            os,
+            processor.Trim(),
+            RuntimeInformation.OSArchitecture.ToString(),
+            memoryGiB,
+            availableMemoryGiB);
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]

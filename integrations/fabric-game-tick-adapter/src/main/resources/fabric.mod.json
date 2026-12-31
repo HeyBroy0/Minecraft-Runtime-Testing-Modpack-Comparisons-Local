@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "mcbench_game_tick_adapter",
+  "version": "${version}",
+  "name": "MCBench Fabric Game Tick Adapter",
+  "description": "A modular Fabric companion that exposes the integrated-server tick counter through a local authenticated endpoint.",
+  "authors": ["MCBench"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.mcbench.ticks.McBenchGameTickClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

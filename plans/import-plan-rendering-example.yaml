@@ -1,0 +1,65 @@
+schema: mcbench/import-plan/v1
+plan:
+  id: fabric-26.3-rendering-example
+  name: Client rendering comparison example
+  description: Example plan structure. Import the referenced Procedure package before validation.
+
+target:
+  minecraftVersion: "26.3"
+  javaMajor: 25
+  fabricLoaderVersion: "0.20.1"
+
+candidates:
+  - id: fabric-baseline
+    name: Clean Fabric baseline
+    runtime: prism-fabric-client
+    mods: []
+
+  - id: fabric-candidate
+    name: Candidate modpack
+    runtime: prism-fabric-client
+    mods:
+      # Add exact Modrinth project/version IDs here.
+      # - source: modrinth
+      #   project: exact-project-id-or-slug
+      #   version: exact-immutable-version-id
+
+steps:
+  - id: static-rendering
+    procedureId: mcbench.minebench-rendering
+    procedureVersion: "0.1.0"
+    workloadId: static-rendering
+    candidateIds: [fabric-baseline, fabric-candidate]
+    repetitions: 5
+    warmupRepetitions: 1
+    resetBeforeEachRepetition: true
+
+  - id: terrain-rendering
+    procedureId: mcbench.minebench-rendering
+    procedureVersion: "0.1.0"
+    workloadId: terrain-rendering
+    candidateIds: [fabric-baseline, fabric-candidate]
+    repetitions: 5
+    warmupRepetitions: 1
+    resetBeforeEachRepetition: true
+
+  - id: entity-rendering
+    procedureId: mcbench.minebench-rendering
+    procedureVersion: "0.1.0"
+    workloadId: entity-rendering
+    candidateIds: [fabric-baseline, fabric-candidate]
+    repetitions: 5
+    warmupRepetitions: 1
+    resetBeforeEachRepetition: true
+
+execution:
+  mode: sequential
+  order: paired-randomized
+  randomSeed: 20261230
+  maximumDurationMinutes: 120
+  stopOnInvalidObservation: true
+
+results:
+  formats: [json, csv]
+  upload: false
+

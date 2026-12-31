@@ -5,6 +5,7 @@ namespace MCBench.Services;
 public sealed class AppSettings
 {
     public string? PrismExecutable { get; set; }
+    public string? PrismDataDirectory { get; set; }
     public string? GitHubRepository { get; set; }
     public bool UploadEnabled { get; set; }
 }

@@ -1,54 +1,34 @@
 schema: mcbench/v1
 benchmark:
   id: fabric-26.3-starter
-  name: Fabric 26.3 starter comparison
+  name: Fabric 26.3 clean baseline comparison
   minecraftVersion: "26.3"
   loader: fabric
+  fabricLoaderVersion: "0.20.1"
   javaMajor: 25
 
 environment:
-  client: true
-  server: true
-  network: true
+  client: false
+  server: false
+  network: false
+  processObservation: true
   execution: sequential
 
 variants:
   - id: baseline
-    name: Vanilla Fabric baseline
+    name: Clean Fabric baseline
     mods: []
 
   - id: candidate
-    name: Candidate mod list
+    name: Candidate modpack
     mods: []
-    # Add exact Modrinth or CurseForge project and version IDs before execution.
+    # Add source: modrinth, project: <project slug or ID>, and version: <exact version ID> entries here.
 
-client:
-  module: minebench
-  suite: default
-  repetitions: 3
-  settings: preset
-
-server:
-  module: mcbench-server
-  repetitions: 3
-  workloads:
-    - startup
-    - chunk_generation
-    - entities
-    - block_entities
-    - redstone
-    - fluids
-    - mixed
-    - tick_sprint
-
-network:
-  module: mcbench-network
-  topology: loopback
-  repetitions: 3
-  scenarios:
-    - basic_traffic
-    - mixed_packet_load
-    - concurrent_clients
+processObservation:
+  module: mcbench-process-observer
+  repetitions: 1
+  waitTimeoutSeconds: 120
+  sampleSeconds: 30
 
 results:
   formats:

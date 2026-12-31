@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "mcbench_control_bridge",
+  "version": "${version}",
+  "name": "MCBench Control Bridge",
+  "description": "Local-only typed control API used by MCBench to run reproducible Minecraft client procedures.",
+  "authors": ["MCBench"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.mcbench.bridge.McBenchControlBridgeClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

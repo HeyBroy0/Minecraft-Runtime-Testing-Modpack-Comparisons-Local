@@ -20,10 +20,25 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Install Java 25 for Fabric Loom
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Set up Gradle 9.7.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.7.1'
+      - name: Build Minecraft 26.3 Fabric Control Bridge
+        run: gradle --no-daemon -p integrations/fabric-control-bridge clean build
+      - name: Build modular Fabric Game Tick Adapter
+        run: gradle --no-daemon -p integrations/fabric-game-tick-adapter clean build
       - name: Restore
         run: dotnet restore src/MCBench.App/MCBench.App.csproj
       - name: Build
         run: dotnet build src/MCBench.App/MCBench.App.csproj -c Release --no-restore
+      - name: Run core application tests
+        run: dotnet test tests/MCBench.Tests/MCBench.Tests.csproj -c Release
       - name: Publish portable x64
         shell: pwsh
         run: ./scripts/publish-portable.ps1
@@ -32,5 +47,19 @@ jobs:
         with:
           name: MCBench-portable-win-x64
           path: artifacts/portable/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Fabric Control Bridge JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: MCBench-control-bridge-fabric-26.3
+          path: integrations/fabric-control-bridge/build/libs/mcbench-control-bridge-0.2.0.jar
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload modular Fabric Game Tick Adapter JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: MCBench-game-tick-adapter-fabric-26.3
+          path: integrations/fabric-game-tick-adapter/build/libs/mcbench-game-tick-adapter-0.1.0.jar
           if-no-files-found: error
           retention-days: 14

@@ -36,6 +36,7 @@ This repository is currently public. It contains MCBench's own source and links/
 | Packwiz | Version-controlled modpack manifests and installer tooling | MIT | Optional external CLI; use for modpack metadata, not as a launcher. |
 | YamlDotNet | YAML parser | MIT | NuGet dependency of MCBench. |
 | Microsoft.Data.Sqlite | SQLite ADO.NET provider | MIT | NuGet dependency of MCBench. |
+| System.Management | Windows Management Instrumentation API | MIT | Used only to identify Minecraft Java process command lines; unavailable WMI aborts a run before launch. |
 
 ## Practical rules for this repository
 
