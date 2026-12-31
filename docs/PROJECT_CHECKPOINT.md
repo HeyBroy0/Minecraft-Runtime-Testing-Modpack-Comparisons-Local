@@ -167,3 +167,10 @@ The WPF workbench now provides separate controls and status displays for Experim
 **Generated test bundle:** `Fastest-Piston-Extender-Control-Smoke-Test-0.1.0.mcbundle.zip` includes the pinned Minecraft 26.3 world fixture, Adapter Package descriptor, Procedure, and one-candidate Import Plan. Its expected sequence is client readiness → open save → verify lever off → wait 20 wall-clock seconds → normal block interaction → verify lever on.
 
 **Not yet implemented:** the test bundle deliberately has no runnable Control Bridge JAR. The app still has zero registered Prism/Fabric runtime adapters and typed action handlers for world opening, fixture installation/verification, elapsed wait, and block interaction. Therefore its Import Plan should validate and preview, but remain non-runnable. Do not report this as a Minecraft smoke-test pass until the bridge and runtime adapter are built and run on a real instance.
+
+
+## 2026-12-31 follow-up — pre-launch fixture preparation contract
+
+The runtime adapter lifecycle now has an explicit `PrepareAsync` phase before `StartAsync`. MCBench resolves the installed Procedure's fixtures, verifies their hashes through the Procedure Registry, and supplies a typed fixture-source map (ID, absolute package file path, SHA-256, Minecraft version, data version, and world-folder name) in the execution context. A Prism/Fabric adapter can use this phase to stage a fresh world copy under the candidate instance's `minecraft/saves/` before launching the client. The subsequent Procedure opens that known world after the bridge reports readiness.
+
+The piston smoke-test Procedure expresses fixture selection on the workload, rather than placing the fixture-copy operation after the game has already launched. The test still has no registered runtime implementation; this change establishes the contract only.

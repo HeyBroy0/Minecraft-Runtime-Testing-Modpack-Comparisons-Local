@@ -23,14 +23,14 @@ The runtime adapter does not become the workload engine. The workload engine doe
 
 The desktop app now defines these host interfaces:
 
-- `IBenchmarkRuntimeAdapter` registers one or more runtime targets and opens a session.
+- `IBenchmarkRuntimeAdapter` registers one or more runtime targets. Its `PrepareAsync` hook runs before process launch so the adapter can provision/verify the candidate and stage a fresh copy of the declared fixture. MCBench passes hash-verified fixture paths and metadata in the execution context. `StartAsync` then launches and attaches to the selected runtime.
 - `IBenchmarkRuntimeSession` provides the process identity, per-execution reset hook, typed action dispatch, and graceful stop.
 - `IWorkloadEngine` handles `run-*` benchmark actions while using the already-open runtime session.
 - `IMeasurementProvider` starts a measurement session for a named profile. MCBench starts these sessions immediately before the first `run-*` action and stops them after the last, so telemetry overlaps the benchmark rather than executing afterward.
 - `BenchmarkAdapterRegistry` rejects duplicate runtime/action ownership and only registers host-provided implementations.
 - `ProcedureExecutionCoordinator` performs preflight, executes the compiled schedule sequentially, enforces run budgets, verifies that reported artifacts stay inside the execution directory, hashes those artifacts, and writes raw JSON plus a measured-observation CSV.
 
-The coordinator records warm-ups but does not start measurement-provider sessions for them; warm-up action/provider results are retained in raw execution records but excluded from `metrics.csv`. For measured executions, measurement sessions bracket the span from the first to last workload-engine action. An invalid observation is retained as raw output and can stop the run according to the Import Plan policy. A runtime session must confirm graceful shutdown before the next candidate is launched. The coordinator does not forcibly terminate a game or server.
+The coordinator records warm-ups but does not start measurement-provider sessions for them; warm-up action/provider results are retained in raw execution records but excluded from `metrics.csv`. Before each scheduled execution, it invokes the runtime adapter's `PrepareAsync` with the installed Procedure's validated fixture source map; only after preparation succeeds does it call `StartAsync` to launch the runtime. For measured executions, measurement sessions bracket the span from the first to last workload-engine action. An invalid observation is retained as raw output and can stop the run according to the Import Plan policy. A runtime session must confirm graceful shutdown before the next candidate is launched. The coordinator does not forcibly terminate a game or server.
 
 **Current implementation status:** the contracts, registry, preflight and sequential coordinator are implemented, but this build registers zero runtime adapters, zero workload engines, and zero measurement providers. Therefore no new Import Plan is runnable yet. The previous process-observation runner remains a separate, legacy path. A contract is not counted as an integration until an actual adapter is registered and passes an end-to-end test.
 

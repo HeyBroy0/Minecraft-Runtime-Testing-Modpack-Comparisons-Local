@@ -95,7 +95,6 @@ public sealed class ExperimentBundleTests
                         actions = new object[]
                         {
                             new { id = "ready", action = "wait-client-ready", timeoutSeconds = 60 },
-                            new { id = "copy-fixture", action = "clone-world-fixture", fixtureId = "test-world" },
                             new { id = "open-world", action = "open-singleplayer-world", worldName = "Test world" },
                             new { id = "verify-fixture", action = "verify-world-fixture", fixtureId = "test-world" },
                             new

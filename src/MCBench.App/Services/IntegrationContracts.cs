@@ -14,6 +14,15 @@ public interface IBenchmarkRuntimeAdapter
     IReadOnlyCollection<string> RuntimeTargets { get; }
     IReadOnlyCollection<string> SupportedActions { get; }
 
+    /// <summary>
+    /// Prepare the candidate before launching its process: provision or verify the selected
+    /// instance, stage a fresh declared fixture copy, and apply bounded runtime configuration.
+    /// This must not launch the game or modify the immutable installed fixture.
+    /// </summary>
+    Task PrepareAsync(
+        RuntimeAdapterStartContext context,
+        CancellationToken cancellationToken);
+
     Task<IBenchmarkRuntimeSession> StartAsync(
         RuntimeAdapterStartContext context,
         CancellationToken cancellationToken);

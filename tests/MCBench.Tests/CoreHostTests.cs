@@ -76,6 +76,11 @@ public sealed class BenchmarkAdapterRegistryTests
         public IReadOnlyCollection<string> RuntimeTargets => ["prism-fabric-client"];
         public IReadOnlyCollection<string> SupportedActions => ["wait-client-ready"];
 
+        public Task PrepareAsync(
+            RuntimeAdapterStartContext context,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public Task<IBenchmarkRuntimeSession> StartAsync(
             RuntimeAdapterStartContext context,
             CancellationToken cancellationToken) =>

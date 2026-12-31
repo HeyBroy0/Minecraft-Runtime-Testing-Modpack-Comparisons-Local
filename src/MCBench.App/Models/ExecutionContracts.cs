@@ -50,6 +50,14 @@ public sealed record MeasurementExecutionRecord(
 public sealed record RuntimeAdapterStartContext(
     ProcedureActionExecutionContext Execution);
 
+public sealed record ProcedureFixtureExecutionSource(
+    string Id,
+    string FilePath,
+    string Sha256,
+    string MinecraftVersion,
+    int? DataVersion,
+    string? WorldFolderName);
+
 public sealed record ProcedureActionExecutionContext(
     string RunId,
     string RunDirectory,
@@ -58,6 +66,7 @@ public sealed record ProcedureActionExecutionContext(
     ImportCandidate Candidate,
     ProcedureWorkload Workload,
     ScheduledProcedureExecution Schedule,
+    IReadOnlyDictionary<string, ProcedureFixtureExecutionSource> Fixtures,
     IProgress<string>? Progress);
 
 public sealed record ProcedureExecutionRecord(

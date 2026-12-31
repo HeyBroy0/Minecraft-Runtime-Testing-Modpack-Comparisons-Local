@@ -153,6 +153,19 @@ public sealed class ProcedureExecutionCoordinator(
                         $"Execution {scheduled.Ordinal}/{compiled.Executions.Count}: {workload.Name} on '{candidate.Name}' " +
                         $"({(scheduled.IsWarmup ? "warm-up" : "measured")} repetition {scheduled.Repetition}).");
 
+                    var fixtureSources = installed.Manifest.Fixtures.ToDictionary(
+                        fixture => fixture.Id,
+                        fixture => new ProcedureFixtureExecutionSource(
+                            fixture.Id,
+                            Path.GetFullPath(Path.Combine(
+                                installed.InstallDirectory,
+                                fixture.File.Replace('/', Path.DirectorySeparatorChar))),
+                            fixture.Sha256,
+                            fixture.MinecraftVersion,
+                            fixture.DataVersion,
+                            fixture.WorldFolderName),
+                        StringComparer.OrdinalIgnoreCase);
+
                     var context = new ProcedureActionExecutionContext(
                         runId,
                         runDirectory,
@@ -161,6 +174,7 @@ public sealed class ProcedureExecutionCoordinator(
                         candidate,
                         workload,
                         scheduled,
+                        fixtureSources,
                         progress);
 
                     var record = await ExecuteOneAsync(
@@ -375,8 +389,11 @@ public sealed class ProcedureExecutionCoordinator(
 
         try
         {
+            var startContext = new RuntimeAdapterStartContext(context);
+            await runtimeAdapter.PrepareAsync(startContext, cancellationToken);
+
             session = await runtimeAdapter.StartAsync(
-                new RuntimeAdapterStartContext(context),
+                startContext,
                 cancellationToken);
 
             processId = session.ProcessId;
