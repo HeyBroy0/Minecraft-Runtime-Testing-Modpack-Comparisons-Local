@@ -4,7 +4,7 @@ A portable, local-first Minecraft benchmarking workbench. Initial target: Window
 
 ## Current status
 
-**Repository-driven Prism provisioning, the Import Plan / Procedure framework, host adapter contracts, and a sequential execution coordinator are implemented. Actual Minecraft/runtime integrations remain in progress.**
+**Repository-driven Prism provisioning, Import Plan / Procedure validation, Experiment Bundle and Adapter Package import, host adapter contracts, and a sequential execution coordinator are implemented. Actual Minecraft/runtime integrations remain in progress.**
 
 MCBench can fetch a YAML benchmark plan from a public GitHub repository at a full commit SHA, resolve exact Modrinth versions and required pinned dependencies, generate a Modrinth modpack archive, and ask Prism Launcher to install Minecraft, Fabric, and the selected mods into isolated instances. MCBench then verifies Minecraft/Fabric component versions and every installed mod JAR's SHA-512 before saving the local runnable plan.
 
@@ -70,7 +70,7 @@ Fixture manifests and runbooks currently document workload procedures; they are 
 
 The legacy **Import metadata profile** feature is a metadata-profile importer only. It accepts `module.json`, optional README and license text, and can select only a built-in adapter (currently the process observer). It cannot import or install a benchmark engine, harness, measurement provider, command, Minecraft mod JAR, or executable.
 
-The current design separates Import Plans, Procedure definitions, world fixtures, runtime adapters, workload engines, measurement providers, and campaign execution. See [adapter development](docs/ADAPTER_DEVELOPMENT.md) for the new host contracts and integration strategy. The new importer and schedule compiler are data-only. See [Import Plans](docs/IMPORT_PLANS.md), [Procedures](docs/PROCEDURES.md), and [the workload matrix](docs/WORKLOAD_MATRIX.md). See [the integration model](docs/INTEGRATION_MODEL.md) for exact responsibilities, trust boundaries, and how the dedicated-server harness repository should connect to the local desktop app.
+The current design separates Import Plans, Procedure definitions, world fixtures, Adapter Packages, runtime adapters, workload engines, measurement providers, and campaign execution. The app accepts a unified Experiment Bundle or each component separately. Bundle import validates and installs the matched adapter descriptor, Procedure/fixtures, and Import Plan; the included plan is then selected for preview. Adapter package installation never executes imported code. See [Experiment Bundles](docs/EXPERIMENT_BUNDLES.md), [adapter development](docs/ADAPTER_DEVELOPMENT.md), [Import Plans](docs/IMPORT_PLANS.md), [Procedures](docs/PROCEDURES.md), and [the workload matrix](docs/WORKLOAD_MATRIX.md). See [the integration model](docs/INTEGRATION_MODEL.md) for exact responsibilities and trust boundaries.
 
 The old metadata importer may be deprecated once the plan schema selects built-in adapters directly. Do not treat a module ZIP as a way to add executable capabilities. Minecraft mod JARs are separate pinned game dependencies installed by Prism; external tools require explicit version/hash-pinned integrations and a reviewed adapter.
 

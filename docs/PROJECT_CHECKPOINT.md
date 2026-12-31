@@ -149,3 +149,21 @@ A new `tests/MCBench.Tests` project exercises SQLite run-history transitions and
 3. Add the first reviewed real integration in a small scope (Prism/Fabric client launch and readiness), then a MineBench scene with PresentMon capture.
 4. Run a disposable clean-world smoke test, inspect raw logs/metrics, verify graceful shutdown and artifact hashes, then repeat with a second candidate.
 5. Only after that, add fixture interaction/camera controls and expand to server/network adapters.
+
+
+## 2026-12-31 follow-up — Experiment Bundles and Adapter Package import
+
+The WPF workbench now provides separate controls and status displays for Experiment Bundles, Adapter Packages, Procedures, and Import Plans.
+
+- `mcbench-adapter/v1` has a strict Adapter Package manifest and registry. Adapter descriptors are installed by immutable ID/version, with package and manifest SHA-256 integrity records and optional declared companion JAR hash validation. Imported adapter code is **not executed**.
+- `mcbench/experiment-bundle/v1` is a unified ZIP transport containing an Adapter Package manifest, Procedure manifest, Import Plan, and declared fixture files. Its importer composes the existing registries, validates component identity/version links and plan references, installs each part, rolls back newly installed components on later import failure, retains the source bundle hash, and selects the included Import Plan in the UI.
+- Individual Adapter Package and Procedure imports remain supported. Import Plans can be selected/validated independently after their referenced Procedures are installed.
+- Single-candidate plans are now accepted for one-off smoke tests; multi-candidate comparison plans remain supported.
+- Procedure action definitions now include opening an existing single-player world and waiting a bounded elapsed real-time interval. The new actions are schema/validation entries only until their runtime handlers are registered.
+- New Windows CI tests import a synthetic Experiment Bundle through the same registries and verify the Adapter Package, Procedure fixture, one-candidate Import Plan, and installed bundle registration.
+
+**Verified:** commit `1299208a173d94e38e76ff8eeccad961834a76ad` passed Windows Actions restore, build, application tests, portable x64 publish, and artifact upload. The portable artifact is `MCBench-portable-win-x64`.
+
+**Generated test bundle:** `Fastest-Piston-Extender-Control-Smoke-Test-0.1.0.mcbundle.zip` includes the pinned Minecraft 26.3 world fixture, Adapter Package descriptor, Procedure, and one-candidate Import Plan. Its expected sequence is client readiness → open save → verify lever off → wait 20 wall-clock seconds → normal block interaction → verify lever on.
+
+**Not yet implemented:** the test bundle deliberately has no runnable Control Bridge JAR. The app still has zero registered Prism/Fabric runtime adapters and typed action handlers for world opening, fixture installation/verification, elapsed wait, and block interaction. Therefore its Import Plan should validate and preview, but remain non-runnable. Do not report this as a Minecraft smoke-test pass until the bridge and runtime adapter are built and run on a real instance.

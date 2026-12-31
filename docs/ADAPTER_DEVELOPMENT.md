@@ -70,15 +70,19 @@ Horizon client/server and Calcite server are separate runtimes, not Fabric mods.
 
 A network measurement provider owns packet/byte counts by direction, rates, message-size distributions, RTT, and other observable transport metrics. A separate controlled-client harness owns client count and the traffic pattern. Loopback and LAN campaigns must be reported separately. PulseNet is a candidate under test, not the measurement tool.
 
-## External adapter packaging: later phase
+## Adapter Package infrastructure
 
-Do not turn Procedure ZIPs into plug-ins. The first-party integrations should be compiled into MCBench or shipped as separate, version-pinned, approved companion tools with explicit contracts.
+The app now has a separate Adapter Package manifest and registry. It accepts package metadata and, optionally, a specifically declared Fabric companion JAR under `artifacts/<adapter-id>.jar`. It verifies the artifact hash, stores the package by immutable ID/version, records package/manifest hashes, and displays the installed descriptor separately from Procedures and Import Plans.
 
-If external community adapters become necessary, introduce a **separate Adapter Package** format with a host API version, adapter identity/version, target compatibility, declared capabilities, exact artifact hashes, provenance, and an explicit permission manifest. The current Procedure importer must continue to reject executable content.
+The Experiment Bundle importer composes the adapter, Procedure, fixture, and Import Plan registries so a related set of parts can be installed in one operation. The same three component types can still be installed separately. Bundle and component manifests are independently versioned; component references are checked before installation is committed.
+
+**The current infrastructure does not execute imported adapter code.** It does not load JARs into MCBench, run imported DLLs/scripts, or register a host integration merely because an adapter manifest claims capabilities. A matching, reviewed host integration must be implemented and registered in the app. The current piston test package is therefore an adapter descriptor with no companion JAR and is intentionally non-runnable.
+
+External community adapter execution remains a later phase. If untrusted extension logic is introduced, use a separate constrained worker boundary; do not load imported assemblies in-process or let a worker inherit arbitrary filesystem/process/network access.
 
 Prefer WebAssembly for untrusted extension logic because capabilities can be denied by default. If an integration genuinely requires a native worker process, use a narrow JSON request/response protocol and host-enforced OS isolation (for example, a restricted Windows AppContainer with explicitly granted resources). A Windows Job Object is useful for time/memory/process limits but is not, by itself, a security sandbox. Never load an imported DLL into the MCBench process or allow an imported worker to inherit arbitrary filesystem, process, or network access.
 
-Every adapter package needs compatibility tests, protocol versioning, cancellation/recovery tests, resource limits, signed or otherwise authenticated provenance, uninstall/rollback behavior, and documented licensing before it can be enabled. This packaging system is a later milestone, not part of the current ZIP importer.
+Every executable adapter needs compatibility tests, protocol versioning, cancellation/recovery tests, resource limits, authenticated provenance, uninstall/rollback behavior, and documented licensing before it can be enabled. The descriptor/import layer is implemented; executable adapter hosting and the first Prism/Fabric runtime remain outstanding.
 
 ## Authoring rule
 

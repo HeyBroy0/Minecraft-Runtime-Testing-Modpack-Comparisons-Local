@@ -132,17 +132,27 @@ Current server workload limitations remain visible in the source repository: ent
 6. Add external-tool acquisition only through approved official sources and immutable version/hash pins. Keep executable downloads, installation, invocation, and cleanup explicit and separately logged.
 7. Only revisit third-party executable plugins if first-party adapters cannot meet a demonstrated need. Imported code must never gain arbitrary command execution or unrestricted file/process/network access.
 
+
+## Experiment Bundle and Adapter Package importer
+
+The WPF application now accepts a unified Experiment Bundle ZIP or its individual components. A bundle contains `bundle.json`, `adapter/adapter.json`, `procedure/procedure.json`, `plan/import-plan.yaml`, optional documentation, and the fixture files referenced by both manifests.
+
+Bundle import delegates to the existing Adapter Package Registry, Procedure Registry, and Import Plan Service. It validates the three component identities/versions, verifies adapter and fixture hashes, validates that the plan references the contained Procedure, installs each component under its own versioned workspace location, stores the imported plan, and selects that plan in the UI. The application also supports separate Adapter Package import, Procedure import, and Import Plan selection/validation.
+
+Adapter Package installation is intentionally not adapter execution. A JAR is stored as a hash-verified artifact; it is not loaded into MCBench and does not create host routes. A reviewed runtime integration must be implemented and registered by the application before its declared capabilities can run.
+
 ## Current implementation truth
 
 As of this checkpoint:
 
 - Data-only module metadata importer: implemented.
-- External tool/harness/measurement installer through module ZIP: not implemented.
+- Adapter Package and Experiment Bundle descriptor import: implemented (hash-verified storage and display only).
+- Executable external tool/harness/measurement installer: not implemented.
 - Arbitrary command/script import: deliberately unsupported.
 - Workload fixture runbooks and descriptive manifests: documented; not yet executed by the desktop app.
 - Dedicated-server workloads and paired analysis: implemented in the separate repository, with the stated counter/measurement caveats.
 - Host adapter contracts, registry, integration preflight, sequential Procedure coordinator, and artifact verification: implemented.
-- Actual Prism/Fabric, MineBench, PresentMon, Fabric server, Horizon, Calcite, and network adapters/providers: not implemented or registered in the local app.
+- Actual Prism/Fabric client runtime, Control Bridge, MineBench, PresentMon, Fabric server, Horizon, Calcite, and network adapters/providers: not implemented or registered in the local app.
 
 
 ## Current Import Plan / Procedure implementation slice

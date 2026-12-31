@@ -78,9 +78,10 @@ public sealed class ExperimentBundleService(
                         adapter.Manifest.Id, adapter.Manifest.Version,
                         procedure.Manifest.Id, procedure.Manifest.Version,
                         planPath, planResult.IsValid,
-                        importPlan is null || planResult.MissingCapabilities.Count > 0
-                            ? "Imported; plan is valid but currently not executable."
-                            : "Imported; all required capabilities are registered."));
+                        importPlan is null || !planResult.IsValid || planResult.MissingCapabilities.Count > 0 ||
+                        !adapter.HostIntegrationAvailable
+                            ? "Imported and integrity-checked; plan is not executable until its host integration and required capabilities are registered."
+                            : "Imported; plan is valid and the declared host integration is available."));
                 }
                 catch
                 {
