@@ -11,7 +11,8 @@ namespace MCBench.Services;
 /// </summary>
 public sealed class PrismInstanceProvisioner(
     PrismService prism,
-    ModrinthPackBuilder packBuilder)
+    ModrinthPackBuilder packBuilder,
+    AdapterPackageRegistry adapterPackages)
 {
     private static readonly TimeSpan ImportTimeout = TimeSpan.FromMinutes(8);
     private static readonly TimeSpan FileVerificationTimeout = TimeSpan.FromMinutes(8);
@@ -77,12 +78,13 @@ public sealed class PrismInstanceProvisioner(
             }).ToList()
         };
 
+        var additionalMods = ResolveControlBridgeMods();
         IReadOnlyList<PrismInstanceInfo> instances;
         try
         {
             instances = await ProvisionCoreAsync(
                 provisioningPlan, prismExecutablePath, allowSingleVariant: true,
-                progress, cancellationToken);
+                progress, cancellationToken, additionalMods);
         }
         catch
         {
@@ -102,7 +104,8 @@ public sealed class PrismInstanceProvisioner(
         string prismExecutablePath,
         bool allowSingleVariant,
         IProgress<string>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<LocalModFile>? additionalMods = null)
     {
         using var provisioningBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         provisioningBudget.CancelAfter(TimeSpan.FromMinutes(30));
@@ -123,7 +126,7 @@ public sealed class PrismInstanceProvisioner(
         {
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report($"Resolving exact Modrinth versions for '{variant.Name}'.");
-            var pack = await packBuilder.BuildAsync(plan, variant, cancellationToken);
+            var pack = await packBuilder.BuildAsync(plan, variant, additionalMods ?? [], cancellationToken);
             prepared.Add((variant, pack));
         }
 
@@ -140,6 +143,9 @@ public sealed class PrismInstanceProvisioner(
                 var existing = prism.ListInstalledInstances()
                     .FirstOrDefault(x => string.Equals(x.Id, variant.PrismInstanceId, StringComparison.OrdinalIgnoreCase))
                     ?? new PrismInstanceInfo(variant.PrismInstanceId, existingDirectory!, variant.PrismInstanceId);
+
+                if (additionalMods is { Count: > 0 })
+                    VerifyManagedInstance(existing.DirectoryPath, existing.Id);
 
                 variant.PrismInstanceId = existing.Id;
                 progress?.Report($"Checking existing instance '{existing.Id}' before resuming provisioning.");
@@ -186,11 +192,57 @@ public sealed class PrismInstanceProvisioner(
             // can be diagnosed/resumed without losing track of the created Prism instance.
             variant.PrismInstanceId = instance.Id;
             await VerifyInstanceAsync(instance, pack.Files, plan, progress, cancellationToken);
+            if (additionalMods is { Count: > 0 })
+                WriteManagedInstanceMarker(instance, plan.Benchmark.Id, variant.Id);
             provisioned.Add(instance);
             progress?.Report($"Provisioned '{variant.Name}' as Prism instance '{instance.Id}'.");
         }
 
         return provisioned;
+    }
+
+    private IReadOnlyList<LocalModFile> ResolveControlBridgeMods()
+    {
+        var bridge = adapterPackages.GetInstalledPackages()
+            .Where(package => package.Manifest.HostIntegrationId == AdapterPackageRegistry.PrismFabricControlHostIntegrationId)
+            .OrderByDescending(package => package.Manifest.Version, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (bridge is null)
+            return [];
+        if (bridge.Manifest.Artifact is null || !bridge.ArtifactVerified)
+            throw new InvalidDataException("The installed Control Bridge Adapter Package has no verified Fabric companion JAR.");
+        var path = Path.Combine(bridge.InstallDirectory,
+            bridge.Manifest.Artifact.File.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(path))
+            throw new FileNotFoundException("The installed Control Bridge companion JAR is missing.", path);
+        return [new LocalModFile(path, Path.GetFileName(path))];
+    }
+
+    private static void WriteManagedInstanceMarker(PrismInstanceInfo instance, string planId, string candidateId)
+    {
+        var path = Path.Combine(instance.DirectoryPath, "mcbench-managed.json");
+        var marker = new
+        {
+            schema = "mcbench/managed-instance/v1",
+            instanceId = instance.Id,
+            planId,
+            candidateId,
+            createdUtc = DateTimeOffset.UtcNow
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(marker, new JsonSerializerOptions { WriteIndented = true }),
+            new System.Text.UTF8Encoding(false));
+    }
+
+    private static void VerifyManagedInstance(string instanceDirectory, string instanceId)
+    {
+        var path = Path.Combine(instanceDirectory, "mcbench-managed.json");
+        if (!File.Exists(path))
+            throw new InvalidOperationException(
+                $"Prism instance '{instanceId}' was not created by MCBench. The Control Bridge will not modify a manually selected Prism instance. Clear the candidate instance ID and provision a fresh MCBench instance.");
+        using var marker = JsonDocument.Parse(File.ReadAllText(path));
+        if (!marker.RootElement.TryGetProperty("instanceId", out var storedId) ||
+            !string.Equals(storedId.GetString(), instanceId, StringComparison.Ordinal))
+            throw new InvalidDataException($"Prism instance '{instanceId}' has an invalid MCBench ownership marker.");
     }
 
     private async Task<PrismInstanceInfo> WaitForNewInstanceAsync(

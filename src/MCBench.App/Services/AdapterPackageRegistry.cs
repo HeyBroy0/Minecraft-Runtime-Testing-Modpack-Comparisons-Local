@@ -15,6 +15,7 @@ namespace MCBench.Services;
 /// </summary>
 public sealed class AdapterPackageRegistry(PortablePaths paths)
 {
+    public const string PrismFabricControlHostIntegrationId = "mcbench.prism-fabric-client-control";
     private const long MaximumArchiveBytes = 160L * 1024 * 1024;
     private const long MaximumArtifactBytes = 128L * 1024 * 1024;
     private const int MaximumEntries = 8;
@@ -67,9 +68,12 @@ public sealed class AdapterPackageRegistry(PortablePaths paths)
                     if (manifest.Artifact is not null && !artifactVerified)
                         continue;
 
-                    // Descriptors do not activate code. A matching host integration must be explicitly
-                    // registered in the application; this build intentionally has no third-party worker loader.
-                    var hostAvailable = false;
+                    // Imported code is not executed. Only this reviewed, built-in host integration
+                    // is considered available, and only when its declared Fabric JAR passed hash checks.
+                    var hostAvailable =
+                        manifest.HostIntegrationId == PrismFabricControlHostIntegrationId &&
+                        manifest.Artifact is not null &&
+                        artifactVerified;
                     var status = hostAvailable
                         ? artifactVerified ? "Host integration available; companion artifact verified." : "Host integration available; no companion artifact required."
                         : "Installed and integrity-checked; runtime host integration is not registered in this build.";
@@ -238,6 +242,8 @@ public sealed class AdapterPackageRegistry(PortablePaths paths)
                   manifest.Artifact.Kind != "fabric-mod" ||
                   !ShaPattern.IsMatch(manifest.Artifact.Sha256)))
             error = "An adapter artifact must be a pinned Fabric companion JAR at artifacts/<adapter-id>.jar with a SHA-256 hash.";
+        else if (manifest.HostIntegrationId == PrismFabricControlHostIntegrationId && manifest.Artifact is null)
+            error = "The Prism/Fabric Control Bridge integration requires its Fabric companion JAR in the Adapter Package.";
         else
         {
             error = "";

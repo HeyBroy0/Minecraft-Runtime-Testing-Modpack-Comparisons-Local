@@ -20,9 +20,16 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
     private static readonly HttpClient Meta = CreateMetaClient();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    public Task<ModrinthPackBuild> BuildAsync(
+        BenchmarkPlan plan,
+        BenchmarkVariant variant,
+        CancellationToken cancellationToken = default) =>
+        BuildAsync(plan, variant, [], cancellationToken);
+
     public async Task<ModrinthPackBuild> BuildAsync(
         BenchmarkPlan plan,
         BenchmarkVariant variant,
+        IReadOnlyList<LocalModFile> additionalMods,
         CancellationToken cancellationToken = default)
     {
         if (plan.Benchmark.Loader != "fabric")
@@ -63,7 +70,24 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
 
         if (filesByHash.Count > MaximumMods)
             throw new InvalidDataException($"Resolved client mod count must not exceed {MaximumMods}; found {filesByHash.Count}. A zero-mod vanilla baseline is valid.");
-        var totalModBytes = filesByHash.Values.Sum(x => x.FileSize);
+        var localModFiles = new List<ModrinthResolvedFile>();
+        foreach (var localMod in additionalMods)
+        {
+            if (!SafeFileName.IsMatch(localMod.FileName) ||
+                localMod.FileName.Contains("..", StringComparison.Ordinal) ||
+                !fileNames.Add(localMod.FileName))
+                throw new InvalidDataException($"Additional local mod filename '{localMod.FileName}' is unsafe or conflicts with another mod.");
+            var fileInfo = new FileInfo(localMod.FilePath);
+            if (!fileInfo.Exists || fileInfo.Length is <= 0 or > MaximumModFileBytes)
+                throw new InvalidDataException($"Additional local mod '{localMod.FileName}' is missing or exceeds the 256 MiB per-mod limit.");
+            await using var localStream = File.OpenRead(localMod.FilePath);
+            var localSha512 = Convert.ToHexString(await SHA512.HashDataAsync(localStream, cancellationToken)).ToLowerInvariant();
+            localModFiles.Add(new ModrinthResolvedFile(localMod.FileName, fileInfo.Length, localSha512));
+        }
+
+        if (filesByHash.Count + localModFiles.Count > MaximumMods)
+            throw new InvalidDataException($"Resolved client mod count including local adapter JARs must not exceed {MaximumMods}.");
+        var totalModBytes = filesByHash.Values.Sum(x => x.FileSize) + localModFiles.Sum(x => x.FileSize);
         if (totalModBytes > MaximumTotalModBytes)
             throw new InvalidDataException(
                 $"Resolved mod files total {totalModBytes / 1024d / 1024d:0} MiB, exceeding the 2 GiB provisioning safety limit.");
@@ -95,6 +119,14 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
             var entry = archive.CreateEntry("modrinth.index.json", CompressionLevel.Optimal);
             await using var stream = entry.Open();
             await JsonSerializer.SerializeAsync(stream, index, JsonOptions, cancellationToken);
+
+            foreach (var localMod in additionalMods)
+            {
+                var entry = archive.CreateEntry($"overrides/mods/{localMod.FileName}", CompressionLevel.Optimal);
+                await using var output = entry.Open();
+                await using var input = File.OpenRead(localMod.FilePath);
+                await input.CopyToAsync(output, cancellationToken);
+            }
         }
 
         var resolvedFiles = filesByHash.Values
@@ -102,6 +134,7 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
                 file.Path["mods/".Length..],
                 file.FileSize,
                 file.Hashes["sha512"]))
+            .Concat(localModFiles)
             .ToArray();
         return new ModrinthPackBuild(
             packPath,
@@ -307,6 +340,8 @@ public sealed class ModrinthPackBuilder(PortablePaths paths)
         public Dictionary<string, string>? Env { get; set; }
     }
 }
+
+public sealed record LocalModFile(string FilePath, string FileName);
 
 public sealed record ModrinthResolvedFile(string FileName, long FileSize, string Sha512);
 

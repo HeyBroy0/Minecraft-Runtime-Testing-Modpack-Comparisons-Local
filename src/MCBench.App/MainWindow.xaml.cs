@@ -65,13 +65,17 @@ public partial class MainWindow : Window
         _prismService = new PrismService(_paths);
         _benchmarkRunner = new BenchmarkRunner(_paths, _prismService, _resultsStore, _modules);
         _githubPlanService = new GitHubPlanService(_paths);
-        _instanceProvisioner = new PrismInstanceProvisioner(_prismService, new ModrinthPackBuilder(_paths));
         _procedures = new ProcedureRegistry(_paths);
         _adapterPackages = new AdapterPackageRegistry(_paths);
+        _instanceProvisioner = new PrismInstanceProvisioner(
+            _prismService,
+            new ModrinthPackBuilder(_paths),
+            _adapterPackages);
         _importPlanService = new ImportPlanService(_procedures);
         _experimentBundles = new ExperimentBundleService(_paths, _adapterPackages, _procedures, _importPlanService);
         _importPlanCompiler = new ImportPlanCompiler(_procedures);
         _adapterRegistry = new BenchmarkAdapterRegistry();
+        ActivatePrismFabricControlBridgeIfInstalled();
         _procedureExecutionCoordinator = new ProcedureExecutionCoordinator(
             _importPlanService, _importPlanCompiler, _procedures, _adapterRegistry, _paths, _resultsStore);
         _benchmarkUiTimer.Tick += (_, _) => UpdateBenchmarkUi();
@@ -95,6 +99,8 @@ public partial class MainWindow : Window
             RefreshModuleStatus();
             RefreshProcedureStatus();
             RefreshAdapterPackages();
+            ActivatePrismFabricControlBridgeIfInstalled();
+            RefreshProcedureStatus();
             RefreshExperimentBundles();
             AddActivity("Portable workspace initialised.");
             AddActivity("Local SQLite database ready.");
@@ -161,6 +167,29 @@ public partial class MainWindow : Window
                 $"{run.StartedUtc.LocalDateTime:g} — {run.PlanName}: {run.Status} ({run.RunId})"));
     }
 
+    private void ActivatePrismFabricControlBridgeIfInstalled()
+    {
+        var package = _adapterPackages.GetInstalledPackages()
+            .Where(item =>
+                item.Manifest.HostIntegrationId == AdapterPackageRegistry.PrismFabricControlHostIntegrationId &&
+                item.Manifest.Version == PrismFabricClientRuntimeAdapter.BridgeVersion &&
+                item.HostIntegrationAvailable &&
+                item.ArtifactVerified)
+            .OrderByDescending(item => item.Manifest.Version, StringComparer.Ordinal)
+            .FirstOrDefault();
+
+        if (package is null)
+            return;
+
+        if (_adapterRegistry.TryGetRuntimeAdapter(PrismFabricClientRuntimeAdapter.RuntimeTarget, out var existing) &&
+            existing is not null)
+            return;
+
+        _adapterRegistry.RegisterRuntimeAdapter(
+            new PrismFabricClientRuntimeAdapter(_paths, _prismService, package));
+        AddActivity($"Registered reviewed Prism/Fabric Control Bridge runtime adapter {package.Manifest.Id} v{package.Manifest.Version}.");
+    }
+
     private void RefreshProcedureStatus()
     {
         var procedures = _procedures.GetInstalledProcedures();
@@ -169,7 +198,7 @@ public partial class MainWindow : Window
             ? "No Procedure packages installed. Import a Procedure ZIP or an Experiment Bundle."
             : $"Installed Procedure packages: {procedures.Count}; {runnable} have all declared Procedure capabilities implemented.";
         AdapterStatusText.Text = _adapterRegistry.Summary +
-            " Package installation is separate from runtime registration; imported descriptors do not execute code.";
+            " Only the built-in, hash-verified Prism/Fabric Control Bridge integration is activated; imported adapter artifacts are never loaded as arbitrary app code.";
     }
 
     private void RefreshAdapterPackages()
@@ -213,7 +242,10 @@ public partial class MainWindow : Window
             ? "Verify assigned Prism candidates…"
             : "Provision / resume Prism candidates…";
         var preflight = _procedureExecutionCoordinator.Preflight(result.Plan);
-        RunImportPlanButton.IsEnabled = preflight.IsRunnable && _runCancellation is null;
+        var candidatesReady = result.Plan.Candidates.All(candidate =>
+            !string.IsNullOrWhiteSpace(candidate.PrismInstanceId) &&
+            _prismService.TryGetInstanceDirectory(candidate.PrismInstanceId, out _));
+        RunImportPlanButton.IsEnabled = preflight.IsRunnable && candidatesReady && _runCancellation is null;
         var provisionState = canProvision
             ? assigned == result.Plan.Candidates.Count
                 ? $"Prism instances assigned: {assigned}/{result.Plan.Candidates.Count}; verification will reuse these instances and keep this plan."
@@ -223,7 +255,10 @@ public partial class MainWindow : Window
             ? $"Selected: {Path.GetFileName(path)} — {result.ScheduledExecutions:N0} scheduled executions; all required integrations are available."
             : $"Selected: {Path.GetFileName(path)} — structurally valid; {result.ScheduledExecutions:N0} scheduled executions; " +
               $"{result.MissingCapabilities.Count} missing capabilities; {preflight.MissingAdapters.Count} missing adapter/action registrations.") +
-              Environment.NewLine + provisionState;
+              Environment.NewLine + provisionState +
+              (preflight.IsRunnable && !candidatesReady
+                  ? Environment.NewLine + "Provision the Prism candidate before running this plan."
+                  : "");
     }
 
     private string GetImportSourceDirectory()
@@ -307,8 +342,9 @@ public partial class MainWindow : Window
             $"Minecraft: {plan.Target.MinecraftVersion}\nFabric Loader: {plan.Target.FabricLoaderVersion}\n" +
             $"Java major required: {plan.Target.JavaMajor}\nPrism data directory: {_paths.PrismDataDirectory}\n\n" +
             candidates + "\n\n" +
-            "Prism will download Minecraft, Fabric, and any pinned Modrinth dependencies. Java 25 must already be available/configured in Prism. " +
-            "Existing instances are never overwritten or deleted. This operation only prepares the candidate instances; it does not open the world, toggle the lever, or run the benchmark. Continue?";
+            "Prism will download Minecraft, Fabric, pinned Modrinth dependencies, and the verified MCBench Control Bridge companion JAR. Java 25 must already be available/configured in Prism. " +
+            "Existing instances are never overwritten or deleted. A new MCBench-managed instance is created when a candidate has no instance ID; existing managed instances are verified before reuse. " +
+            "This operation prepares the candidate and stages the Control Bridge, but does not open the world, toggle the lever, or run the Procedure. Continue?";
         if (MessageBox.Show(this, confirmation, "Provision Import Plan candidates",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
@@ -459,6 +495,7 @@ public partial class MainWindow : Window
         try
         {
             var imported = _experimentBundles.ImportBundle(dialog.FileName);
+            ActivatePrismFabricControlBridgeIfInstalled();
             RefreshProcedureStatus();
             RefreshAdapterPackages();
             RefreshExperimentBundles();
@@ -500,6 +537,7 @@ public partial class MainWindow : Window
         try
         {
             var imported = _adapterPackages.ImportPackage(dialog.FileName);
+            ActivatePrismFabricControlBridgeIfInstalled();
             RefreshAdapterPackages();
             RefreshProcedureStatus();
             AddActivity($"Imported Adapter Package '{imported.Manifest.Id}' v{imported.Manifest.Version}; SHA-256 {imported.PackageSha256}.");
@@ -628,14 +666,18 @@ public partial class MainWindow : Window
         }
 
         var preflight = _procedureExecutionCoordinator.Preflight(validation.Plan);
-        if (!preflight.IsRunnable)
+        var candidatesReady = validation.Plan.Candidates.All(candidate =>
+            !string.IsNullOrWhiteSpace(candidate.PrismInstanceId) &&
+            _prismService.TryGetInstanceDirectory(candidate.PrismInstanceId, out _));
+        if (!preflight.IsRunnable || !candidatesReady)
         {
             var missing = preflight.Validation.MissingCapabilities
                 .Concat(preflight.MissingAdapters)
                 .Distinct(StringComparer.Ordinal);
             MessageBox.Show(this,
-                "This Import Plan is not executable in this app build. No actions were started.\n\n" +
-                string.Join(Environment.NewLine, missing),
+                "This Import Plan cannot run yet. No actions were started.\n\n" +
+                string.Join(Environment.NewLine, missing) +
+                (candidatesReady ? "" : Environment.NewLine + "Provision the selected Prism candidate before running."),
                 "Required integrations are missing", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

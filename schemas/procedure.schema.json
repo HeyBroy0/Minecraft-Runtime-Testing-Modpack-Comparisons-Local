@@ -82,6 +82,11 @@
               "null"
             ],
             "minimum": 0
+          },
+          "worldFolderName": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 100
           }
         }
       }
@@ -173,6 +178,7 @@
                     "verify-world-fixture",
                     "restore-world-fixture",
                     "assert-block",
+                    "position-player-for-block",
                     "interact-block",
                     "assert-entity-count",
                     "wait-game-ticks",

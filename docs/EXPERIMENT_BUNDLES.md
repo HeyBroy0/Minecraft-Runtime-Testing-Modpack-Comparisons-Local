@@ -54,9 +54,9 @@ An Adapter Package manifest is a descriptor and compatibility declaration. Impor
 - One-candidate Import Plan `piston-extender-smoke`.
 - The pinned Minecraft 26.3 `Fastest piston extender` world fixture.
 
-The Procedure contract is intended to: let the runtime adapter stage a fresh copy of the verified fixture before launch, wait until the client is ready, open the existing save, verify the lever at `(24, -32, 118)`, wait 20 seconds of elapsed wall-clock time, use normal client block interaction to toggle it, then verify the powered state. The runtime adapter receives the verified fixture path and metadata through the new pre-launch `PrepareAsync` context. The selected Fabric Loader version is pinned to 0.19.5, matching the MC 26.3 Fabric integration reference used while preparing this test package.
+The Procedure contract is intended to: let the runtime adapter stage a fresh copy of the verified fixture before launch, wait until the client is ready, open the existing save, verify the lever at `(24, -32, 118)`, wait 20 seconds of elapsed wall-clock time, position the integrated-server player at a safe adjacent location within normal interaction reach, use the ordinary client block-interaction path to toggle the lever, wait for the powered state to be observed by the client, and verify the result. The runtime adapter receives the verified fixture path and metadata through the new pre-launch `PrepareAsync` context. The selected Fabric Loader version is pinned to 0.19.5, matching the MC 26.3 Fabric integration reference used while preparing this test package.
 
-**The runtime actions are not implemented in this build.** The bundle importer and component registries are testable; Minecraft launch, fixture copy, world opening, elapsed wait, and lever interaction require the first registered Prism/Fabric host integration and a built Control Bridge companion mod.
+The first-party Prism/Fabric runtime integration and the Control Bridge companion are being developed as the first runnable workload path. The bridge is inert unless a run-scoped, random-token configuration file is staged in the managed Prism instance. It binds only to loopback, exposes typed operations, uses a normal client block interaction for the lever, and never executes arbitrary Minecraft commands.
 
 ## Expected UI result when importing the current smoke-test bundle
 

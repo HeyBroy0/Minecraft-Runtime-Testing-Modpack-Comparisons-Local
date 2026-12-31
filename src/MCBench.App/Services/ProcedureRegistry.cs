@@ -470,6 +470,10 @@ public sealed class ProcedureRegistry(PortablePaths paths)
                 if (!HasPosition(action) || !IsResourceId(action.ExpectedBlock))
                     error = "x/y/z and a namespaced expectedBlock are required.";
                 break;
+            case "position-player-for-block":
+                if (!HasPosition(action) || !IsResourceId(action.ExpectedBlock))
+                    error = "x/y/z and a namespaced expectedBlock are required for player positioning.";
+                break;
             case "interact-block":
                 if (!HasPosition(action) || !IsResourceId(action.ExpectedBlock) ||
                     string.IsNullOrWhiteSpace(action.ExpectedState) ||

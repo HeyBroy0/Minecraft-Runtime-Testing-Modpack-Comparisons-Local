@@ -79,7 +79,7 @@
                             <TextBlock x:Name="ProcedureStatusText" Text="No Procedure packages installed." TextWrapping="Wrap" FontSize="11" Foreground="#5C6878" Margin="0,0,0,5" />
                             <TextBlock x:Name="AdapterStatusText" Text="Runtime adapters: 0; workload engines: 0; measurement providers: 0." TextWrapping="Wrap" FontSize="11" Foreground="#9A6500" Margin="0,0,0,8" />
                             <TextBlock x:Name="ImportPlanHistoryText" Text="No Import Plan runs recorded yet." TextWrapping="Wrap" FontSize="11" Foreground="#526176" Margin="0,0,0,8" />
-                            <TextBlock Text="Provisioning creates or verifies the candidate's Minecraft/Fabric instance in Prism. It does not execute the Procedure. The Run button stays disabled until the required runtime and control adapters are available." TextWrapping="Wrap" FontSize="11" Foreground="#667386" Margin="0,2,0,8" />
+                            <TextBlock Text="Provisioning creates or verifies the candidate's Minecraft/Fabric instance in Prism. It does not execute the Procedure. The Run button is enabled when the required runtime/control integration is registered and the selected Prism candidates are provisioned." TextWrapping="Wrap" FontSize="11" Foreground="#667386" Margin="0,2,0,8" />
                             <WrapPanel>
                                 <Button x:Name="ProvisionImportPlanButton" Content="Provision / verify Prism candidates…" Click="ProvisionImportPlan_Click" IsEnabled="False" />
                                 <Button x:Name="PreviewImportPlanButton" Content="Compile schedule preview…" Click="PreviewImportPlan_Click" IsEnabled="False" />

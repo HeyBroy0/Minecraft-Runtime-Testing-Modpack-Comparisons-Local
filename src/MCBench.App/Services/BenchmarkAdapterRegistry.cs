@@ -80,7 +80,7 @@ public sealed class BenchmarkAdapterRegistry
         return runtimeAdapter.SupportedActions.Contains(action, StringComparer.Ordinal);
     }
 
-    private void RegisterRuntimeAdapter(IBenchmarkRuntimeAdapter adapter)
+    public void RegisterRuntimeAdapter(IBenchmarkRuntimeAdapter adapter)
     {
         ArgumentNullException.ThrowIfNull(adapter);
         ValidateIdentity(adapter.Id, adapter.Version, "runtime adapter");

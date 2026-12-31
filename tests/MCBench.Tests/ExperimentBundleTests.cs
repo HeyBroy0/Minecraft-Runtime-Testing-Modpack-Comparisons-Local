@@ -89,6 +89,7 @@ public sealed class ExperimentBundleTests
                             "minecraft.world.open",
                             "minecraft.time.wait",
                             "minecraft.block.assert",
+                            "minecraft.player.position",
                             "minecraft.block.interaction"
                         },
                         measurements = Array.Empty<object>(),
@@ -109,6 +110,15 @@ public sealed class ExperimentBundleTests
                                 expectedState = "powered=false"
                             },
                             new { id = "wait", action = "wait-elapsed", durationSeconds = 20 },
+                            new
+                            {
+                                id = "position",
+                                action = "position-player-for-block",
+                                x = 24,
+                                y = -32,
+                                z = 118,
+                                expectedBlock = "minecraft:lever"
+                            },
                             new
                             {
                                 id = "toggle",
@@ -207,7 +217,7 @@ public sealed class ExperimentBundleTests
             Assert.Equal(procedureId, imported.Procedure.Manifest.Id);
             Assert.True(File.Exists(imported.ImportPlanPath));
             Assert.Equal(1, imported.ScheduledExecutions);
-            Assert.Contains("runtime.prism-fabric-client", imported.MissingCapabilities);
+            Assert.Empty(imported.MissingCapabilities);
             Assert.Single(adapterRegistry.GetInstalledPackages());
             Assert.Single(procedureRegistry.GetInstalledProcedures());
             var installedBundle = Assert.Single(bundleService.GetInstalledBundles());
