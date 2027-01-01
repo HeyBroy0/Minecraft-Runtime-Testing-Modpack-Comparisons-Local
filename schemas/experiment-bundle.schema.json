@@ -4,22 +4,105 @@
   "title": "MCBench Experiment Bundle manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "id", "version", "name", "publisher", "description", "adapterManifestPath", "procedureManifestPath", "importPlanPath", "fixturePaths"],
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "name",
+    "publisher",
+    "description",
+    "procedureManifestPath",
+    "importPlanPath",
+    "fixturePaths"
+  ],
   "properties": {
-    "schema": { "const": "mcbench/experiment-bundle/v1" },
-    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$" },
-    "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$" },
-    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-    "publisher": { "type": "string", "minLength": 1, "maxLength": 100 },
-    "description": { "type": "string", "maxLength": 2000 },
-    "adapterManifestPath": { "const": "adapter/adapter.json" },
-    "procedureManifestPath": { "const": "procedure/procedure.json" },
-    "importPlanPath": { "const": "plan/import-plan.yaml" },
+    "schema": {
+      "enum": [
+        "mcbench/experiment-bundle/v1",
+        "mcbench/experiment-bundle/v2"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "publisher": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "adapterManifestPath": {
+      "const": "adapter/adapter.json"
+    },
+    "adapterManifestPaths": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^adapters/[a-z0-9][a-z0-9._-]{1,63}/adapter\\.json$"
+      }
+    },
+    "procedureManifestPath": {
+      "const": "procedure/procedure.json"
+    },
+    "importPlanPath": {
+      "const": "plan/import-plan.yaml"
+    },
     "fixturePaths": {
       "type": "array",
       "maxItems": 32,
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^fixtures/[A-Za-z0-9][A-Za-z0-9._-]{1,63}\\.(zip|mcworld)$" }
+      "items": {
+        "type": "string",
+        "pattern": "^fixtures/[A-Za-z0-9][A-Za-z0-9._-]{1,63}\\.(zip|mcworld)$"
+      }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "schema": {
+          "const": "mcbench/experiment-bundle/v1"
+        }
+      },
+      "required": [
+        "adapterManifestPath"
+      ],
+      "not": {
+        "required": [
+          "adapterManifestPaths"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "schema": {
+          "const": "mcbench/experiment-bundle/v2"
+        }
+      },
+      "required": [
+        "adapterManifestPaths"
+      ],
+      "not": {
+        "required": [
+          "adapterManifestPath"
+        ]
+      }
+    }
+  ]
 }
