@@ -149,7 +149,7 @@ public partial class MainWindow : Window
             ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 121, 78))
             : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(154, 101, 0));
         if (_selectedImportPlan is not null)
-            ProvisionImportPlanButton.IsEnabled = CanProvisionImportPlan(_selectedImportPlan) && _runCancellation is null;
+            RefreshSelectedImportPlanPreflight();
         UpdateRunAvailability();
     }
 
@@ -375,6 +375,10 @@ public partial class MainWindow : Window
         }
 
         var plan = validation.Plan;
+        var originalInstanceAssignments = plan.Candidates.ToDictionary(
+            candidate => candidate.Id,
+            candidate => candidate.PrismInstanceId,
+            StringComparer.OrdinalIgnoreCase);
         var candidates = string.Join(Environment.NewLine, plan.Candidates.Select(candidate =>
         {
             var mods = candidate.Mods.Count == 0
@@ -410,14 +414,18 @@ public partial class MainWindow : Window
 
         try
         {
-            var allCandidatesWereAlreadyAssigned = plan.Candidates.All(candidate =>
-                !string.IsNullOrWhiteSpace(candidate.PrismInstanceId));
             var progress = new Progress<string>(AddActivity);
             var instances = await _instanceProvisioner.ProvisionAsync(
                 plan, PrismPathTextBox.Text.Trim(), progress, _runCancellation.Token);
 
+            // Candidate IDs can be populated before provisioning but still refer to a different
+            // Prism data profile. The provisioner may replace those IDs after creating instances
+            // in the currently selected profile. Snapshot decisions must therefore depend on
+            // persisted snapshot provenance and the final assignments, not merely prefilled IDs.
+            var createSnapshot = ImportPlanService.ShouldCreateProvisionedSnapshot(
+                sourcePath, _paths.PlansDirectory, originalInstanceAssignments, plan);
             var selectedPlanPath = sourcePath;
-            if (!allCandidatesWereAlreadyAssigned)
+            if (createSnapshot)
             {
                 selectedPlanPath = _importPlanService.SaveProvisionedPlan(plan, _paths.PlansDirectory);
                 var snapshotValidation = _importPlanService.LoadAndValidate(selectedPlanPath);
@@ -433,7 +441,7 @@ public partial class MainWindow : Window
             {
                 var refreshed = _importPlanService.LoadAndValidate(sourcePath);
                 SetSelectedImportPlan(sourcePath, refreshed);
-                AddActivity("Re-verified the already assigned Prism instances; no additional Import Plan snapshot was created.");
+                AddActivity("Re-verified the existing provisioned Import Plan snapshot; candidate instance assignments were unchanged.");
             }
 
             AddActivity($"Provisioned or verified {instances.Count} Prism candidate instance(s).");
@@ -441,9 +449,9 @@ public partial class MainWindow : Window
                 $"Provisioned or verified {instances.Count} Prism candidate instance(s).\n\n" +
                 string.Join(Environment.NewLine, instances.Select((instance, index) =>
                     $"{plan.Candidates[index].Name}: {instance.Id}")) +
-                (allCandidatesWereAlreadyAssigned
-                    ? $"\n\nExisting provisioned Import Plan retained:\n{selectedPlanPath}"
-                    : $"\n\nProvisioned Import Plan snapshot saved to:\n{selectedPlanPath}") +
+                (createSnapshot
+                    ? $"\n\nProvisioned Import Plan snapshot saved to:\n{selectedPlanPath}"
+                    : $"\n\nExisting provisioned Import Plan snapshot retained:\n{selectedPlanPath}") +
                 "\n\nMCBench has re-evaluated the selected plan. Check the Import Plan status line for any remaining Run blockers.",
                 "Prism candidates ready", MessageBoxButton.OK, MessageBoxImage.Information);
         }
