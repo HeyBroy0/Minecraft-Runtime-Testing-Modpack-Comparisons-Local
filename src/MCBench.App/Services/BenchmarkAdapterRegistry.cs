@@ -40,6 +40,7 @@ public sealed class BenchmarkAdapterRegistry
 
     public string Summary =>
         $"Runtime adapters: {RuntimeAdapterCount} ({RuntimeTargetCount} runtime targets); " +
+        $"runtime action adapters: {RuntimeActionAdapterCount}; " +
         $"workload engines: {WorkloadEngineCount}; measurement providers: {MeasurementProviderCount}.";
 
     public bool TryGetRuntimeAdapter(string runtime, out IBenchmarkRuntimeAdapter? adapter) =>
