@@ -218,6 +218,29 @@ public sealed class ExperimentBundleTests
             var planService = new ImportPlanService(procedureRegistry);
             var bundleService = new ExperimentBundleService(paths, adapterRegistry, procedureRegistry, planService);
 
+            // Reproduce the user's workflow: install both packages and the Procedure separately
+            // before importing the bundle. The bundle must safely reuse exact matching components.
+            var controlPackagePath = Path.Combine(root, "control-adapter.zip");
+            using (var zip = ZipFile.Open(controlPackagePath, ZipArchiveMode.Create))
+            {
+                AddText(zip, "adapter.json", JsonSerializer.Serialize(controlAdapter));
+                AddBytes(zip, $"artifacts/{controlAdapterId}.jar", controlJar);
+            }
+            adapterRegistry.ImportPackage(controlPackagePath);
+
+            var tickPackagePath = Path.Combine(root, "tick-adapter.zip");
+            using (var zip = ZipFile.Open(tickPackagePath, ZipArchiveMode.Create))
+            {
+                AddText(zip, "adapter.json", JsonSerializer.Serialize(tickAdapter));
+                AddBytes(zip, $"artifacts/{tickAdapterId}.jar", tickJar);
+            }
+            adapterRegistry.ImportPackage(tickPackagePath);
+
+            var procedurePackagePath = Path.Combine(root, "procedure.zip");
+            using (var zip = ZipFile.Open(procedurePackagePath, ZipArchiveMode.Create))
+                AddText(zip, "procedure.json", JsonSerializer.Serialize(procedure));
+            procedureRegistry.ImportPackage(procedurePackagePath);
+
             var imported = bundleService.ImportBundle(bundlePath);
 
             Assert.Equal(bundleId, imported.Manifest.Id);
