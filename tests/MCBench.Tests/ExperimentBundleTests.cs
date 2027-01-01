@@ -251,6 +251,202 @@ public sealed class ExperimentBundleTests
         }
     }
 
+    [Fact]
+    public void BundleV2ImportsTwoIndependentAdaptersWithOneProcedureAndPlan()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "MCBench.Bundle.V2.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var paths = new PortablePaths(Path.Combine(root, "App"));
+        paths.SetPrismDataDirectory(Path.Combine(root, "Prism"));
+        paths.Initialize();
+
+        try
+        {
+            const string bundleId = "bundle-v2-test";
+            const string procedureId = "piston-extender-cycle.procedure";
+            const string procedureVersion = "0.3.0";
+            const string controlAdapterId = "piston-extender-smoke.adapter";
+            const string controlAdapterVersion = "0.2.0";
+            const string tickAdapterId = "fabric-game-tick-wait";
+            const string tickAdapterVersion = "0.1.0";
+
+            var controlJar = Encoding.UTF8.GetBytes("control bridge test artifact");
+            var tickJar = Encoding.UTF8.GetBytes("game tick test artifact");
+            var controlHash = Convert.ToHexString(SHA256.HashData(controlJar)).ToLowerInvariant();
+            var tickHash = Convert.ToHexString(SHA256.HashData(tickJar)).ToLowerInvariant();
+
+            var controlAdapter = new
+            {
+                schema = "mcbench-adapter/v1",
+                id = controlAdapterId,
+                version = controlAdapterVersion,
+                name = "Control Bridge",
+                publisher = "MCBench Tests",
+                description = "Primary Prism/Fabric runtime adapter.",
+                hostApiVersion = "mcbench-adapter-host/v1",
+                hostIntegrationId = "mcbench.prism-fabric-client-control",
+                runtimeTargets = new[] { "prism-fabric-client" },
+                capabilities = new[] { "runtime.prism-fabric-client", "minecraft.client.lifecycle" },
+                artifact = new
+                {
+                    file = $"artifacts/{controlAdapterId}.jar",
+                    sha256 = controlHash,
+                    kind = "fabric-mod"
+                }
+            };
+            var tickAdapter = new
+            {
+                schema = "mcbench-adapter/v1",
+                id = tickAdapterId,
+                version = tickAdapterVersion,
+                name = "Game Tick Wait",
+                publisher = "MCBench Tests",
+                description = "Supplemental wait-game-ticks action adapter.",
+                hostApiVersion = "mcbench-adapter-host/v1",
+                hostIntegrationId = "mcbench.fabric-game-tick-wait",
+                runtimeTargets = new[] { "prism-fabric-client" },
+                capabilities = new[] { "minecraft.tick.control" },
+                artifact = new
+                {
+                    file = $"artifacts/{tickAdapterId}.jar",
+                    sha256 = tickHash,
+                    kind = "fabric-mod"
+                }
+            };
+            var procedure = new
+            {
+                schema = "mcbench-procedure/v1",
+                id = procedureId,
+                version = procedureVersion,
+                name = "Piston Extender Cycle",
+                publisher = "MCBench Tests",
+                description = "Exercises the supplemental tick-wait action.",
+                minecraftVersions = new[] { "26.3" },
+                fixtures = Array.Empty<object>(),
+                workloads = new[]
+                {
+                    new
+                    {
+                        id = "piston-extender-retract-to-start",
+                        name = "Wait for game ticks",
+                        domain = "control-smoke-test",
+                        description = "One typed tick wait.",
+                        runtimeTargets = new[] { "prism-fabric-client" },
+                        requiredCapabilities = new[]
+                        {
+                            "runtime.prism-fabric-client",
+                            "minecraft.tick.control"
+                        },
+                        measurements = Array.Empty<object>(),
+                        actions = new[]
+                        {
+                            new { id = "wait-nine-ticks", action = "wait-game-ticks", ticks = 9 }
+                        }
+                    }
+                }
+            };
+            var plan = """
+                schema: mcbench/import-plan/v1
+                plan:
+                  id: bundle-v2-test
+                  name: Multi-adapter bundle test
+                target:
+                  minecraftVersion: "26.3"
+                  javaMajor: 25
+                  fabricLoaderVersion: "0.19.5"
+                candidates:
+                  - id: test-client
+                    name: Test client
+                    runtime: prism-fabric-client
+                    mods: []
+                steps:
+                  - id: modular-action-test
+                    procedureId: piston-extender-cycle.procedure
+                    procedureVersion: "0.3.0"
+                    workloadId: piston-extender-retract-to-start
+                    candidateIds: [test-client]
+                    repetitions: 1
+                    warmupRepetitions: 0
+                    resetBeforeEachRepetition: false
+                execution:
+                  mode: sequential
+                  order: candidate-major
+                  randomSeed: 1
+                  maximumDurationMinutes: 5
+                  stopOnInvalidObservation: true
+                results:
+                  formats: [json, csv]
+                  upload: false
+                """;
+            var bundle = new
+            {
+                schema = "mcbench/experiment-bundle/v2",
+                id = bundleId,
+                version = "0.3.0",
+                name = "Multi-adapter bundle test",
+                publisher = "MCBench Tests",
+                description = "Two independently versioned Adapter Packages with one Procedure and Import Plan.",
+                adapterManifestPaths = new[]
+                {
+                    "adapters/control-bridge/adapter.json",
+                    "adapters/game-tick-wait/adapter.json"
+                },
+                procedureManifestPath = "procedure/procedure.json",
+                importPlanPath = "plan/import-plan.yaml",
+                fixturePaths = Array.Empty<string>()
+            };
+
+            var bundlePath = Path.Combine(root, "multi-adapter.mcbundle.zip");
+            using (var zip = ZipFile.Open(bundlePath, ZipArchiveMode.Create))
+            {
+                AddText(zip, "bundle.json", JsonSerializer.Serialize(bundle));
+                AddText(zip, "README.md", "Multi-adapter v2 integration test.");
+                AddText(zip, "adapters/control-bridge/adapter.json", JsonSerializer.Serialize(controlAdapter));
+                AddBytes(zip, $"adapters/control-bridge/artifacts/{controlAdapterId}.jar", controlJar);
+                AddText(zip, "adapters/game-tick-wait/adapter.json", JsonSerializer.Serialize(tickAdapter));
+                AddBytes(zip, $"adapters/game-tick-wait/artifacts/{tickAdapterId}.jar", tickJar);
+                AddText(zip, "procedure/procedure.json", JsonSerializer.Serialize(procedure));
+                AddText(zip, "plan/import-plan.yaml", plan);
+            }
+
+            var procedureRegistry = new ProcedureRegistry(paths);
+            var adapterRegistry = new AdapterPackageRegistry(paths);
+            var planService = new ImportPlanService(procedureRegistry);
+            var bundleService = new ExperimentBundleService(paths, adapterRegistry, procedureRegistry, planService);
+
+            var imported = bundleService.ImportBundle(bundlePath);
+
+            Assert.Equal("mcbench/experiment-bundle/v2", imported.Manifest.Schema);
+            Assert.Equal(2, imported.Adapters.Count);
+            Assert.Equal(controlAdapterId, imported.Adapters[0].Manifest.Id);
+            Assert.Equal(tickAdapterId, imported.Adapters[1].Manifest.Id);
+            Assert.Equal(procedureId, imported.Procedure.Manifest.Id);
+            Assert.Equal(procedureVersion, imported.Procedure.Manifest.Version);
+            Assert.Single(adapterRegistry.GetInstalledPackages());
+            Assert.Equal(2, adapterRegistry.GetInstalledPackages().Count);
+            Assert.Single(procedureRegistry.GetInstalledProcedures());
+            Assert.True(imported.Adapters.All(adapter => adapter.ArtifactVerified && adapter.HostIntegrationAvailable));
+            Assert.Equal(controlHash, HashFile(Path.Combine(
+                imported.Adapters[0].InstallDirectory, imported.Adapters[0].Manifest.Artifact!.File)));
+            Assert.Equal(tickHash, HashFile(Path.Combine(
+                imported.Adapters[1].InstallDirectory, imported.Adapters[1].Manifest.Artifact!.File)));
+            Assert.True(File.Exists(imported.ImportPlanPath));
+            Assert.Equal(1, imported.ScheduledExecutions);
+            Assert.Empty(imported.MissingCapabilities);
+
+            var installedBundle = Assert.Single(bundleService.GetInstalledBundles());
+            Assert.True(installedBundle.PlanStructurallyValid);
+            Assert.Contains(controlAdapterId, installedBundle.AdapterId, StringComparison.Ordinal);
+            Assert.Contains(tickAdapterId, installedBundle.AdapterId, StringComparison.Ordinal);
+            Assert.Contains("all 2", installedBundle.RuntimeStatus, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static void AddText(ZipArchive archive, string name, string text)
     {
         var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
