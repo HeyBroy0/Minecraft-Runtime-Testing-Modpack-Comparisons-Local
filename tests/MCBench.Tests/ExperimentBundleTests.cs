@@ -422,7 +422,6 @@ public sealed class ExperimentBundleTests
             Assert.Equal(tickAdapterId, imported.Adapters[1].Manifest.Id);
             Assert.Equal(procedureId, imported.Procedure.Manifest.Id);
             Assert.Equal(procedureVersion, imported.Procedure.Manifest.Version);
-            Assert.Single(adapterRegistry.GetInstalledPackages());
             Assert.Equal(2, adapterRegistry.GetInstalledPackages().Count);
             Assert.Single(procedureRegistry.GetInstalledProcedures());
             Assert.True(imported.Adapters.All(adapter => adapter.ArtifactVerified && adapter.HostIntegrationAvailable));
