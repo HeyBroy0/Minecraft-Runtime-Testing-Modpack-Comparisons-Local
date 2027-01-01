@@ -243,6 +243,56 @@ public sealed class ImportPlanService(ProcedureRegistry procedures)
         return path;
     }
 
+    /// <summary>
+    /// Returns true only for an existing snapshot created by MCBench in the managed Plans
+    /// directory. A source plan can contain Prism instance IDs without being a provisioned
+    /// snapshot, so candidate IDs alone are not sufficient provenance.
+    /// </summary>
+    public static bool IsProvisionedSnapshotPath(string path, string plansDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(path) ||
+            string.IsNullOrWhiteSpace(plansDirectory) ||
+            !File.Exists(path))
+            return false;
+
+        var fullPath = Path.GetFullPath(path);
+        var fullPlansDirectory = Path.GetFullPath(plansDirectory);
+        var parentDirectory = Path.GetDirectoryName(fullPath);
+
+        return parentDirectory is not null &&
+               string.Equals(
+                   Path.TrimEndingDirectorySeparator(parentDirectory),
+                   Path.TrimEndingDirectorySeparator(fullPlansDirectory),
+                   StringComparison.OrdinalIgnoreCase) &&
+               Path.GetFileName(fullPath).StartsWith("provisioned-", StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(Path.GetExtension(fullPath), ".yaml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// A new snapshot is required for any source plan that is not already an MCBench-generated
+    /// snapshot, even when its candidate IDs are prefilled. An existing snapshot is reused only
+    /// when provisioning leaves every candidate-to-instance assignment unchanged.
+    /// </summary>
+    public static bool ShouldCreateProvisionedSnapshot(
+        string sourcePath,
+        string plansDirectory,
+        IReadOnlyDictionary<string, string?> originalInstanceAssignments,
+        ImportPlan provisionedPlan)
+    {
+        ArgumentNullException.ThrowIfNull(originalInstanceAssignments);
+        ArgumentNullException.ThrowIfNull(provisionedPlan);
+
+        if (!IsProvisionedSnapshotPath(sourcePath, plansDirectory))
+            return true;
+
+        return provisionedPlan.Candidates.Any(candidate =>
+            !originalInstanceAssignments.TryGetValue(candidate.Id, out var originalInstanceId) ||
+            !string.Equals(
+                originalInstanceId,
+                candidate.PrismInstanceId,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
     private static ImportPlanValidationResult Failure(string error) =>
         new(null, [error], [], 0, []);
 }
