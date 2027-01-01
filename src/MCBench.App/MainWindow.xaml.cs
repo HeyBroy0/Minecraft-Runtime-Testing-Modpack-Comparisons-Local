@@ -521,6 +521,15 @@ public partial class MainWindow : Window
         if (result.Plan is not null)
         {
             preflight = _procedureExecutionCoordinator.Preflight(result.Plan);
+            var missingCandidates = result.Plan.Candidates
+                .Where(candidate =>
+                    string.IsNullOrWhiteSpace(candidate.PrismInstanceId) ||
+                    !_prismService.TryGetInstanceDirectory(candidate.PrismInstanceId, out _))
+                .Select(candidate => string.IsNullOrWhiteSpace(candidate.PrismInstanceId)
+                    ? $"Candidate '{candidate.Id}' has no Prism instance ID assigned."
+                    : $"Candidate '{candidate.Id}' instance '{candidate.PrismInstanceId}' is not present in the currently selected Prism data profile '{_paths.PrismDataDirectory}'.")
+                .ToArray();
+
             lines.Add($"Plan: {result.Plan.Plan.Name}");
             lines.Add($"Candidates: {result.Plan.Candidates.Count}");
             lines.Add($"Procedure steps: {result.Plan.Steps.Count}");
@@ -529,6 +538,12 @@ public partial class MainWindow : Window
                 ? "All required capabilities and adapter routes are available."
                 : "This plan is not executable in this app build. Importing a Procedure adds data and fixtures, not runtime adapters, workload engines, or measurement providers.");
             lines.AddRange(preflight.MissingAdapters.Select(item => $"MISSING INTEGRATION: {item}"));
+            lines.AddRange(missingCandidates.Select(item => $"MISSING PRISM CANDIDATE: {item}"));
+
+            var runReady = preflight.IsRunnable && missingCandidates.Length == 0 && _runCancellation is null;
+            lines.Add(runReady
+                ? "RUN STATUS: Ready. The Run Import Plan button should be enabled."
+                : "RUN STATUS: Blocked. At least one integration, Prism candidate, or operation-state requirement is not satisfied.");
         }
         lines.AddRange(result.Errors.Select(error => $"ERROR: {error}"));
         lines.AddRange(result.Warnings.Select(warning => $"NOTE: {warning}"));
