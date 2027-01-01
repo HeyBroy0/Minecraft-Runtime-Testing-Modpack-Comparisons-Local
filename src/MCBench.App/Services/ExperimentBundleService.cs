@@ -231,7 +231,11 @@ public sealed class ExperimentBundleService(
             var root = procedureDocumentRoot.RootElement;
             var procedureId = root.GetProperty("id").GetString()!;
             var procedureVersion = root.GetProperty("version").GetString()!;
-            var importedAdapters = new List<AdapterPackageImportResult>();
+            var procedureManifest = JsonSerializer.Deserialize<ProcedureManifest>(procedureJson, JsonOptions)
+                ?? throw new InvalidDataException("Procedure manifest is empty or invalid.");
+            var importedAdapters = new List<(AdapterPackageImportResult Result, bool ImportedByThisBundle)>();
+            var previouslyInstalledAdapters = adapters.GetInstalledPackages();
+            var previouslyInstalledProcedures = procedures.GetInstalledProcedures();
             var procedureImported = false;
             string? procedurePackageHash = null;
             var procedureIdForRollback = procedureId;
@@ -256,7 +260,29 @@ public sealed class ExperimentBundleService(
                             CopyEntry(entries[descriptor.ArtifactEntryPath], output, descriptor.Manifest.Artifact!.File);
                     }
 
-                    importedAdapters.Add(adapters.ImportPackage(adapterZip));
+                    var previouslyInstalled = previouslyInstalledAdapters.FirstOrDefault(item =>
+                        item.Manifest.Id == descriptor.Manifest.Id &&
+                        item.Manifest.Version == descriptor.Manifest.Version);
+                    if (previouslyInstalled is not null)
+                    {
+                        var installedManifest = JsonSerializer.Serialize(previouslyInstalled.Manifest, JsonOptions);
+                        var bundledManifest = JsonSerializer.Serialize(descriptor.Manifest, JsonOptions);
+                        if (!string.Equals(installedManifest, bundledManifest, StringComparison.Ordinal))
+                            throw new InvalidOperationException(
+                                $"Adapter '{descriptor.Manifest.Id}' v{descriptor.Manifest.Version} is already installed with a different manifest. The bundle cannot replace an installed package.");
+                        importedAdapters.Add((
+                            new AdapterPackageImportResult(
+                                previouslyInstalled.Manifest,
+                                previouslyInstalled.PackageSha256,
+                                previouslyInstalled.InstallDirectory,
+                                previouslyInstalled.ArtifactVerified,
+                                previouslyInstalled.Status),
+                            false));
+                    }
+                    else
+                    {
+                        importedAdapters.Add((adapters.ImportPackage(adapterZip), true));
+                    }
                 }
 
                 var procedureZip = Path.Combine(staging, "procedure.zip");
@@ -267,9 +293,27 @@ public sealed class ExperimentBundleService(
                         CopyEntry(entries[fixturePath], output, "fixtures/" + Path.GetFileName(fixturePath));
                 }
 
-                var procedureResult = procedures.ImportPackage(procedureZip);
-                procedureImported = true;
-                procedurePackageHash = procedureResult.PackageSha256;
+                var previouslyInstalledProcedure = previouslyInstalledProcedures.FirstOrDefault(item =>
+                    item.Manifest.Id == procedureId && item.Manifest.Version == procedureVersion);
+                ProcedureImportResult procedureResult;
+                if (previouslyInstalledProcedure is not null)
+                {
+                    var installedManifest = JsonSerializer.Serialize(previouslyInstalledProcedure.Manifest, JsonOptions);
+                    var bundledManifest = JsonSerializer.Serialize(procedureManifest, JsonOptions);
+                    if (!string.Equals(installedManifest, bundledManifest, StringComparison.Ordinal))
+                        throw new InvalidOperationException(
+                            $"Procedure '{procedureId}' v{procedureVersion} is already installed with a different manifest. The bundle cannot replace an installed package.");
+                    procedureResult = new ProcedureImportResult(
+                        previouslyInstalledProcedure.Manifest,
+                        previouslyInstalledProcedure.PackageSha256,
+                        previouslyInstalledProcedure.InstallDirectory);
+                }
+                else
+                {
+                    procedureResult = procedures.ImportPackage(procedureZip);
+                    procedureImported = true;
+                    procedurePackageHash = procedureResult.PackageSha256;
+                }
 
                 planTemp = Path.Combine(staging, "import-plan.yaml");
                 File.WriteAllText(planTemp, planYaml, new UTF8Encoding(false));
@@ -306,12 +350,12 @@ public sealed class ExperimentBundleService(
                     manifest,
                     packageHash,
                     bundleRoot,
-                    importedAdapters[0],
+                    importedAdapters[0].Result,
                     procedureResult,
                     installedPlanPath,
                     validation.ScheduledExecutions,
                     validation.MissingCapabilities,
-                    importedAdapters.Skip(1).ToArray());
+                    importedAdapters.Skip(1).Select(item => item.Result).ToArray());
             }
             catch
             {
@@ -322,10 +366,12 @@ public sealed class ExperimentBundleService(
                 if (procedureImported && procedurePackageHash is not null)
                     procedures.RemoveImportedPackageIfUnchanged(
                         procedureIdForRollback, procedureVersionForRollback, procedurePackageHash);
-                foreach (var imported in importedAdapters.AsEnumerable().Reverse())
+                foreach (var imported in importedAdapters.Where(item => item.ImportedByThisBundle).Reverse())
                 {
                     adapters.RemoveImportedPackageIfUnchanged(
-                        imported.Manifest.Id, imported.Manifest.Version, imported.PackageSha256);
+                        imported.Result.Manifest.Id,
+                        imported.Result.Manifest.Version,
+                        imported.Result.PackageSha256);
                 }
                 try { if (Directory.Exists(bundleRoot)) Directory.Delete(bundleRoot, true); } catch { }
                 throw;
