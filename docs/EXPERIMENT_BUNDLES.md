@@ -75,7 +75,7 @@ Each adapter manifest independently declares the JAR path as `artifacts/<adapter
 
 The importer checks archive paths for traversal, duplicate entries, and symbolic links. It rejects undeclared files. Component manifests are deserialized with unknown JSON properties rejected. Adapter companion artifacts are verified by the Adapter Package Registry; Procedure fixture files are verified against their declared SHA-256 hashes.
 
-The importer stages each component and delegates installation to the Adapter Package Registry and Procedure Registry. It validates the Import Plan before saving it, stores the original bundle ZIP, and rolls back newly installed package versions if a later import step fails.
+The importer stages each component and delegates installation to the Adapter Package Registry and Procedure Registry. If an exact ID/version is already installed, it reuses that component only when the installed manifest matches the bundled manifest and the installed artifacts/fixtures still pass registry integrity checks. A conflicting manifest is rejected; an installed package is never overwritten. It validates the Import Plan before saving it, stores the original bundle ZIP, and rolls back only package versions newly installed by the current import if a later step fails.
 
 Adapter Package import never loads arbitrary .NET assemblies or scripts into MCBench. Only reviewed, compiled host integrations with recognized host integration IDs can be activated. Companion Fabric JARs are installed as mods in MCBench-managed Prism instances, with their hashes verified.
 
