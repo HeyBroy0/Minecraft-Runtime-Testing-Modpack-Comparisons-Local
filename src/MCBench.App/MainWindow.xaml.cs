@@ -579,12 +579,12 @@ public partial class MainWindow : Window
             var adapterSummary = string.Join(Environment.NewLine, imported.Adapters.Select(adapter =>
                 $"{adapter.Manifest.Id} v{adapter.Manifest.Version} — {adapter.Status}"));
             var message =
-                $"Bundle: {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version})\\n" +
-                $"Adapter Packages ({imported.Adapters.Count}):\\n{adapterSummary}\\n" +
-                $"Procedure: {imported.Procedure.Manifest.Id} v{imported.Procedure.Manifest.Version}\\n" +
-                $"Import Plan: {Path.GetFileName(imported.ImportPlanPath)}\\n" +
-                $"Scheduled executions: {imported.ScheduledExecutions}\\n\\n" +
-                $"Plan missing capabilities: {string.Join(", ", imported.MissingCapabilities)}\\n\\n" +
+                $"Bundle: {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version})\n" +
+                $"Adapter Packages ({imported.Adapters.Count}):\n{adapterSummary}\n" +
+                $"Procedure: {imported.Procedure.Manifest.Id} v{imported.Procedure.Manifest.Version}\n" +
+                $"Import Plan: {Path.GetFileName(imported.ImportPlanPath)}\n" +
+                $"Scheduled executions: {imported.ScheduledExecutions}\n\n" +
+                $"Plan missing capabilities: {string.Join(", ", imported.MissingCapabilities)}\n\n" +
                 "All declared bundle components were imported and validated. Run eligibility still depends on registered host integrations and assigned Prism candidates.";
             MessageBox.Show(this, message, "Experiment Bundle imported",
                 MessageBoxButton.OK, MessageBoxImage.Information);
