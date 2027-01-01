@@ -576,15 +576,16 @@ public partial class MainWindow : Window
             var validation = _importPlanService.LoadAndValidate(imported.ImportPlanPath);
             SetSelectedImportPlan(imported.ImportPlanPath, validation);
             AddActivity($"Imported Experiment Bundle '{imported.Manifest.Id}' v{imported.Manifest.Version}; SHA-256 {imported.PackageSha256}.");
+            var adapterSummary = string.Join(Environment.NewLine, imported.Adapters.Select(adapter =>
+                $"{adapter.Manifest.Id} v{adapter.Manifest.Version} — {adapter.Status}"));
             var message =
-                $"Bundle: {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version})\n" +
-                $"Adapter: {imported.Adapter.Manifest.Id} v{imported.Adapter.Manifest.Version}\n" +
-                $"Procedure: {imported.Procedure.Manifest.Id} v{imported.Procedure.Manifest.Version}\n" +
-                $"Import Plan: {Path.GetFileName(imported.ImportPlanPath)}\n" +
-                $"Scheduled executions: {imported.ScheduledExecutions}\n\n" +
-                $"Adapter status: {imported.Adapter.Status}\n" +
-                $"Plan missing capabilities: {string.Join(", ", imported.MissingCapabilities)}\n\n" +
-                "All parts were imported and validated. The adapter descriptor is not yet a runnable Minecraft integration in this app build.";
+                $"Bundle: {imported.Manifest.Name} ({imported.Manifest.Id} v{imported.Manifest.Version})\\n" +
+                $"Adapter Packages ({imported.Adapters.Count}):\\n{adapterSummary}\\n" +
+                $"Procedure: {imported.Procedure.Manifest.Id} v{imported.Procedure.Manifest.Version}\\n" +
+                $"Import Plan: {Path.GetFileName(imported.ImportPlanPath)}\\n" +
+                $"Scheduled executions: {imported.ScheduledExecutions}\\n\\n" +
+                $"Plan missing capabilities: {string.Join(", ", imported.MissingCapabilities)}\\n\\n" +
+                "All declared bundle components were imported and validated. Run eligibility still depends on registered host integrations and assigned Prism candidates.";
             MessageBox.Show(this, message, "Experiment Bundle imported",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
